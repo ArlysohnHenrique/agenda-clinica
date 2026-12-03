@@ -1,0 +1,78 @@
+import { z } from 'zod';
+
+const base64Key32 = z
+  .string()
+  .refine((v) => Buffer.from(v, 'base64').length === 32, 'precisa ser uma chave de 32 bytes em base64');
+
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined));
+
+/**
+ * Valida as variáveis de ambiente na inicialização.
+ * Se algo estiver faltando ou inseguro, a API nem sobe.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z.string().url(),
+  FRONTEND_URL: z.string().url(),
+  // Endereço público da API (usado para montar o link do calendário)
+  PUBLIC_API_URL: z.string().url().default('http://localhost:3000/api'),
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET precisa ter pelo menos 32 caracteres'),
+  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET precisa ter pelo menos 32 caracteres'),
+  ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+
+  // Prontuário: chave AES-256 (32 bytes em base64). Guarde com cuidado: sem ela, os registros não podem ser lidos.
+  RECORDS_ENCRYPTION_KEY: base64Key32,
+
+  // Lembretes por WhatsApp (API oficial da Meta). "none" desliga o envio automático.
+  WHATSAPP_PROVIDER: z.enum(['none', 'meta']).default('none'),
+  WHATSAPP_API_VERSION: optionalString,
+  WHATSAPP_PHONE_NUMBER_ID: optionalString,
+  WHATSAPP_ACCESS_TOKEN: optionalString,
+  WHATSAPP_TEMPLATE_NAME: optionalString,
+  WHATSAPP_TEMPLATE_LANGUAGE: z.string().default('pt_BR'),
+  REMINDER_HOURS_BEFORE: z.coerce.number().int().min(1).max(72).default(24),
+
+  // Google (sala do Meet por atendimento). Sem CLIENT_ID e CLIENT_SECRET, o recurso fica desligado.
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalString,
+  // Endereço de retorno do login Google. Padrão: PUBLIC_API_URL + /google/callback
+  GOOGLE_REDIRECT_URI: optionalString,
+
+  // Pasta com o build do frontend. Definida só na hospedagem em serviço único (Dockerfile da raiz).
+  STATIC_DIR: optionalString,
+
+  // Retenção: por quantos dias manter a trilha de auditoria.
+  AUDIT_RETENTION_DAYS: z.coerce.number().int().min(180).default(1825),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function validateEnv(config: Record<string, unknown>): Env {
+  const parsed = envSchema.safeParse(config);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Variáveis de ambiente inválidas:\n${issues}`);
+  }
+  const env = parsed.data;
+  if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+    throw new Error('JWT_ACCESS_SECRET e JWT_REFRESH_SECRET devem ser diferentes');
+  }
+  if (env.WHATSAPP_PROVIDER === 'meta') {
+    const missing = (['WHATSAPP_API_VERSION', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_TEMPLATE_NAME'] as const).filter(
+      (key) => !env[key],
+    );
+    if (missing.length > 0) throw new Error(`Com WHATSAPP_PROVIDER=meta, defina: ${missing.join(', ')}`);
+  }
+  if (!!env.GOOGLE_CLIENT_ID !== !!env.GOOGLE_CLIENT_SECRET) {
+    throw new Error('Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET juntos (ou nenhum dos dois)');
+  }
+  if (env.GOOGLE_REDIRECT_URI && !/^https?:\/\//.test(env.GOOGLE_REDIRECT_URI)) {
+    throw new Error('GOOGLE_REDIRECT_URI precisa ser um endereço completo (https://...)');
+  }
+  return env;
+}

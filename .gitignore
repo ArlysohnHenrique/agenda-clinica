@@ -1,0 +1,14 @@
+# Dependências e builds
+node_modules
+dist
+coverage
+*.log
+.DS_Store
+
+# Segredos: NUNCA versionar (só os arquivos .env.example)
+.env
+.env.*
+!.env.example
+
+# Arquivos soltos
+*.zip

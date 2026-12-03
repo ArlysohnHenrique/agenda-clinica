@@ -1,0 +1,150 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser } from '../common/auth-user';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreatePatientDto, ListPatientsQuery, UpdatePatientDto } from './patients.dto';
+
+const patientSelect = {
+  id: true,
+  name: true,
+  cpf: true,
+  birthDate: true,
+  phone: true,
+  email: true,
+  notes: true,
+  consentAt: true,
+  whatsappOptIn: true,
+  anonymizedAt: true,
+  archivedAt: true,
+  createdAt: true,
+} satisfies Prisma.PatientSelect;
+
+export type PatientView = Prisma.PatientGetPayload<{ select: typeof patientSelect }>;
+
+/** Dados do DTO já no formato do banco (data de nascimento como Date). */
+type PatientData = Omit<UpdatePatientDto, 'birthDate' | 'consent'> & { birthDate?: Date | null; consentAt?: Date | null };
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+@Injectable()
+export class PatientsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(actor: AuthUser, query: ListPatientsQuery): Promise<Paginated<PatientView>> {
+    const search = query.q?.trim();
+    const digits = search?.replace(/\D/g, '');
+
+    const where: Prisma.PatientWhereInput = {
+      clinicId: actor.clinicId,
+      archivedAt: query.archived ? { not: null } : null,
+      ...(search && {
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+          ...(digits ? [{ cpf: { contains: digits } }, { phone: { contains: digits } }] : []),
+        ],
+      }),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.patient.findMany({
+        where,
+        select: patientSelect,
+        orderBy: { name: 'asc' },
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.prisma.patient.count({ where }),
+    ]);
+
+    return { items, total, page: query.page, pageSize: query.pageSize };
+  }
+
+  async get(actor: AuthUser, id: string): Promise<PatientView> {
+    const patient = await this.prisma.patient.findFirst({
+      where: { id, clinicId: actor.clinicId },
+      select: patientSelect,
+    });
+    if (!patient) throw new NotFoundException('Paciente não encontrado');
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'VIEW', entity: 'Patient', entityId: id });
+    return patient;
+  }
+
+  async create(actor: AuthUser, dto: CreatePatientDto): Promise<PatientView> {
+    const patient = await this.withCpfConflict(() =>
+      this.prisma.patient.create({
+        data: { ...this.toData(dto), name: dto.name, clinicId: actor.clinicId },
+        select: patientSelect,
+      }),
+    );
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE', entity: 'Patient', entityId: patient.id });
+    return patient;
+  }
+
+  async update(actor: AuthUser, id: string, dto: UpdatePatientDto): Promise<PatientView> {
+    const current = await this.ensureInClinic(actor, id);
+    const data = this.toData(dto);
+    // Mantém a data original do consentimento quando ele apenas continua marcado.
+    if (dto.consent === true && current.consentAt) data.consentAt = current.consentAt;
+    const patient = await this.withCpfConflict(() => this.prisma.patient.update({ where: { id }, data, select: patientSelect }));
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'Patient', entityId: id });
+    return patient;
+  }
+
+  /** Arquiva (não apaga): o histórico de atendimentos precisa ser preservado. */
+  async setArchived(actor: AuthUser, id: string, archived: boolean): Promise<PatientView> {
+    await this.ensureInClinic(actor, id);
+    const patient = await this.prisma.patient.update({
+      where: { id },
+      data: { archivedAt: archived ? new Date() : null },
+      select: patientSelect,
+    });
+    await this.audit.log({
+      clinicId: actor.clinicId,
+      userId: actor.id,
+      action: archived ? 'ARCHIVE' : 'UNARCHIVE',
+      entity: 'Patient',
+      entityId: id,
+    });
+    return patient;
+  }
+
+  private toData(dto: UpdatePatientDto): PatientData {
+    const { birthDate, consent, ...rest } = dto;
+    return {
+      ...rest,
+      ...(birthDate !== undefined && { birthDate: birthDate ? new Date(birthDate) : null }),
+      ...(consent !== undefined && { consentAt: consent ? new Date() : null }),
+    };
+  }
+
+  private async ensureInClinic(actor: AuthUser, id: string): Promise<{ consentAt: Date | null }> {
+    // Pacientes anonimizados (LGPD) não podem mais ser alterados.
+    const patient = await this.prisma.patient.findFirst({
+      where: { id, clinicId: actor.clinicId, anonymizedAt: null },
+      select: { consentAt: true },
+    });
+    if (!patient) throw new NotFoundException('Paciente não encontrado');
+    return patient;
+  }
+
+  private async withCpfConflict<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Já existe um paciente com este CPF');
+      }
+      throw error;
+    }
+  }
+}

@@ -1,0 +1,276 @@
+// Modelo de dados do sistema de gestão de consultórios.
+// Multi-clínica: todo dado de negócio pertence a uma Clinic (clinicId),
+// e toda consulta no backend é filtrada pela clínica do usuário logado.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN // gerencia a clínica, a equipe e tudo o mais
+  PROFESSIONAL // atende pacientes e vê a própria agenda
+  RECEPTIONIST // agenda e cadastra pacientes; sem acesso a dados clínicos
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELED
+  NO_SHOW
+}
+
+enum AppointmentSource {
+  STAFF // marcado pela equipe
+  ONLINE // marcado pelo paciente na página pública
+}
+
+enum EntryType {
+  INCOME
+  EXPENSE
+}
+
+enum PaymentMethod {
+  PIX
+  CASH
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+  HEALTH_INSURANCE
+  OTHER
+}
+
+model Clinic {
+  id                   String   @id @default(uuid()) @db.Uuid
+  name                 String   @db.VarChar(120)
+  // Fuso usado para horários de atendimento e agendamento online
+  timezone             String   @default("America/Sao_Paulo") @db.VarChar(64)
+  // Endereço da página pública de agendamento: /agendar/<slug>
+  slug                 String?  @unique @db.VarChar(60)
+  onlineBookingEnabled Boolean  @default(false)
+  remindersEnabled     Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  users           User[]
+  patients        Patient[]
+  appointments    Appointment[]
+  auditLogs       AuditLog[]
+  clinicalRecords ClinicalRecord[]
+  financialEntries FinancialEntry[]
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  clinicId     String    @db.Uuid
+  name         String    @db.VarChar(120)
+  email        String    @unique @db.VarChar(254)
+  passwordHash String
+  role         Role
+  specialty    String?   @db.VarChar(120)
+  // Cor usada na agenda para diferenciar profissionais
+  color        String    @default("#4f46e5") @db.VarChar(7)
+  active       Boolean   @default(true)
+  // Dados profissionais impressos nos documentos (receituário, atestado, laudo, recibo)
+  docName       String?   @db.VarChar(120)
+  councilType   String?   @db.VarChar(20)
+  councilNumber String?   @db.VarChar(30)
+  councilState  String?   @db.VarChar(2)
+  rqe           String?   @db.VarChar(30)
+  docPhone      String?   @db.VarChar(20)
+  docAddress    String?   @db.VarChar(255)
+  docCity       String?   @db.VarChar(80)
+  // Imagens dos documentos (PNG/JPEG/WebP, já reduzidas no navegador). Ficam no banco: a hospedagem não tem disco permanente.
+  logoData      Bytes?
+  logoMime      String?   @db.VarChar(20)
+  signatureData Bytes?
+  signatureMime String?   @db.VarChar(20)
+  // Conexão com o Google (criar a sala do Meet de cada atendimento por videochamada).
+  // O refresh token fica criptografado (AES-256-GCM); o estado do OAuth guarda só o hash.
+  googleRefreshTokenEnc     String?
+  googleEmail               String?   @db.VarChar(254)
+  googleConnectedAt         DateTime?
+  googleOAuthStateHash      String?   @unique @db.VarChar(64)
+  googleOAuthStateExpiresAt DateTime?
+  // Proteção contra força bruta por conta
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  // Hash do token do link de calendário (Google Agenda etc.). O token em si nunca é guardado.
+  calendarTokenHash String? @unique @db.VarChar(64)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  clinic           Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  sessions         Session[]
+  appointments     Appointment[]    @relation("ProfessionalAppointments")
+  auditLogs        AuditLog[]
+  availability     Availability[]
+  clinicalRecords  ClinicalRecord[]
+  entriesCreated   FinancialEntry[] @relation("EntryCreatedBy")
+  entriesAsProfessional FinancialEntry[] @relation("EntryProfessional")
+
+  @@index([clinicId])
+}
+
+// Horário de atendimento semanal de um profissional (usado no agendamento online).
+model Availability {
+  id          String @id @default(uuid()) @db.Uuid
+  userId      String @db.Uuid
+  weekday     Int // 0 = domingo ... 6 = sábado
+  startMinute Int // minutos desde 00:00 no fuso da clínica (ex.: 8h = 480)
+  endMinute   Int
+  slotMinutes Int @default(50)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, weekday])
+}
+
+// Sessão de login (refresh token). Guardamos apenas o hash do token.
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  // Substituída por uma sessão nova na renovação do token
+  rotatedAt  DateTime?
+  // Encerrada de vez (logout, troca de senha, usuário desativado, suspeita de roubo)
+  revokedAt  DateTime?
+  userAgent  String?   @db.VarChar(255)
+  ip         String?   @db.VarChar(64)
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Patient {
+  id            String    @id @default(uuid()) @db.Uuid
+  clinicId      String    @db.Uuid
+  name          String    @db.VarChar(120)
+  cpf           String?   @db.VarChar(11)
+  birthDate     DateTime? @db.Date
+  phone         String?   @db.VarChar(20)
+  email         String?   @db.VarChar(254)
+  notes         String?   @db.VarChar(2000)
+  // LGPD: consentimento para tratamento de dados e para receber mensagens
+  consentAt     DateTime?
+  whatsappOptIn Boolean   @default(false)
+  anonymizedAt  DateTime?
+  archivedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  clinic           Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointments     Appointment[]
+  clinicalRecords  ClinicalRecord[]
+  financialEntries FinancialEntry[]
+
+  @@unique([clinicId, cpf])
+  @@index([clinicId, name])
+  @@index([clinicId, phone])
+}
+
+model Appointment {
+  id             String            @id @default(uuid()) @db.Uuid
+  clinicId       String            @db.Uuid
+  patientId      String            @db.Uuid
+  professionalId String            @db.Uuid
+  startsAt       DateTime
+  endsAt         DateTime
+  status         AppointmentStatus @default(SCHEDULED)
+  source         AppointmentSource @default(STAFF)
+  // Atendimento por videochamada (não confundir com source ONLINE, que é "marcado pela internet")
+  videoCall      Boolean           @default(false)
+  // Sala do Google Meet exclusiva deste atendimento e o evento correspondente no Google Agenda do profissional
+  meetingUrl     String?           @db.VarChar(500)
+  googleEventId  String?           @db.VarChar(255)
+  // Valor combinado, em centavos (evita erros de arredondamento)
+  priceCents     Int?
+  notes          String?           @db.VarChar(1000)
+  reminderSentAt DateTime?
+  reminderError  String?           @db.VarChar(255)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  clinic           Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient          Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  professional     User             @relation("ProfessionalAppointments", fields: [professionalId], references: [id], onDelete: Restrict)
+  clinicalRecords  ClinicalRecord[]
+  financialEntries FinancialEntry[]
+
+  @@index([clinicId, startsAt])
+  @@index([professionalId, startsAt])
+  @@index([patientId])
+  @@index([startsAt, reminderSentAt])
+}
+
+// Prontuário: cada registro é imutável (correções viram um novo registro).
+// O texto fica criptografado (AES-256-GCM) com a chave RECORDS_ENCRYPTION_KEY.
+model ClinicalRecord {
+  id            String   @id @default(uuid()) @db.Uuid
+  clinicId      String   @db.Uuid
+  patientId     String   @db.Uuid
+  authorId      String   @db.Uuid
+  appointmentId String?  @db.Uuid
+  contentEnc    String
+  createdAt     DateTime @default(now())
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  author      User         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([patientId, authorId, createdAt])
+}
+
+// Lançamento financeiro (entrada ou saída). Não é apagado: é cancelado, para manter o histórico.
+model FinancialEntry {
+  id             String        @id @default(uuid()) @db.Uuid
+  clinicId       String        @db.Uuid
+  type           EntryType
+  amountCents    Int
+  method         PaymentMethod
+  category       String        @db.VarChar(60)
+  description    String?       @db.VarChar(255)
+  date           DateTime      @db.Date
+  patientId      String?       @db.Uuid
+  appointmentId  String?       @db.Uuid
+  professionalId String?       @db.Uuid
+  createdById    String        @db.Uuid
+  canceledAt     DateTime?
+  createdAt      DateTime      @default(now())
+
+  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient      Patient?     @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  appointment  Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  professional User?        @relation("EntryProfessional", fields: [professionalId], references: [id], onDelete: SetNull)
+  createdBy    User         @relation("EntryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([clinicId, date])
+  @@index([patientId])
+}
+
+// Trilha de auditoria (quem fez o quê e quando) — importante para a LGPD.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  clinicId   String   @db.Uuid
+  userId     String?  @db.Uuid
+  action     String   @db.VarChar(60)
+  entity     String   @db.VarChar(60)
+  entityId   String?  @db.VarChar(64)
+  ip         String?  @db.VarChar(64)
+  createdAt  DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+}

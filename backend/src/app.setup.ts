@@ -1,0 +1,78 @@
+import { Logger, ValidationPipe } from '@nestjs/common';
+import { existsSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
+import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import cookieParser from 'cookie-parser';
+import { json, type NextFunction, type Request, type Response } from 'express';
+import helmet from 'helmet';
+import { PrismaExceptionFilter } from './common/prisma-exception.filter';
+import { Env } from './config/env';
+
+/**
+ * Configuração de segurança e de requisições da API.
+ * Fica separada do main.ts para que os testes de ponta a ponta usem exatamente a mesma.
+ */
+export function configureApp(app: NestExpressApplication): void {
+  const config = app.get(ConfigService<Env, true>);
+
+  // Atrás de proxy/hospedagem (Railway, Render, Nginx) para que req.ip seja o IP real.
+  if (config.get('NODE_ENV', { infer: true }) === 'production') app.set('trust proxy', 1);
+
+  app.disable('x-powered-by');
+  app.use(helmet());
+  app.use(cookieParser());
+  // Envio de logo/assinatura (imagem em base64): só esta rota aceita corpo maior.
+  app.use('/api/users/me/images', json({ limit: '800kb' }));
+  app.useBodyParser('json', { limit: '100kb' });
+
+  app.enableCors({
+    origin: config.get('FRONTEND_URL', { infer: true }),
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    allowedHeaders: ['Content-Type', 'X-Requested-With'],
+  });
+
+  serveFrontend(app, config.get('STATIC_DIR', { infer: true }));
+
+  app.setGlobalPrefix('api');
+  app.useGlobalFilters(new PrismaExceptionFilter());
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true, // descarta campos não declarados nos DTOs
+      forbidNonWhitelisted: true, // e recusa a requisição se vierem
+      transform: true,
+    }),
+  );
+}
+
+/**
+ * Hospedagem em serviço único: a própria API entrega o site (build do frontend).
+ * Site e API ficam na mesma origem, então os cookies SameSite=Strict funcionam
+ * sem domínio próprio. Só é ativado quando STATIC_DIR está definido (ver Dockerfile da raiz).
+ */
+function serveFrontend(app: NestExpressApplication, staticDir: string | undefined): void {
+  if (!staticDir) return;
+  const root = resolve(staticDir);
+  const indexHtml = join(root, 'index.html');
+  if (!existsSync(indexHtml)) {
+    Logger.warn(`STATIC_DIR definido, mas ${indexHtml} não existe: o site não será servido`, 'Frontend');
+    return;
+  }
+
+  // Arquivos com hash no nome (pasta assets) nunca mudam: cache longo. O resto, sem cache.
+  app.useStaticAssets(root, {
+    index: false,
+    setHeaders: (res, path) => {
+      res.setHeader('Cache-Control', path.includes(`${join(root, 'assets')}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    },
+  });
+
+  // Rotas do React (/agenda, /agendar/demo...): devolve o index.html. A API (/api) segue para o Nest.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api') || extname(req.path)) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(indexHtml);
+  });
+  Logger.log(`Servindo o site a partir de ${root}`, 'Frontend');
+}

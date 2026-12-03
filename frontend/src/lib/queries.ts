@@ -1,0 +1,125 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { api } from './api';
+import type {
+  Appointment,
+  AvailabilityItem,
+  ClinicalRecord,
+  ClinicSettings,
+  FinancialEntry,
+  GoogleStatus,
+  MonthlySummary,
+  Paginated,
+  Patient,
+  ProfessionalProfile,
+  TeamMember,
+} from '@/types';
+
+export const queryKeys = {
+  team: ['team'] as const,
+  patients: (params: { q: string; page: number; archived: boolean }) => ['patients', params] as const,
+  patientsAll: ['patients'] as const,
+  appointments: (params: { from: string; to: string; professionalId?: string }) => ['appointments', params] as const,
+  appointmentsAll: ['appointments'] as const,
+  patient: (id: string) => ['patients', 'detail', id] as const,
+  patientAppointments: (id: string) => ['appointments', 'patient', id] as const,
+  records: (patientId: string) => ['records', patientId] as const,
+  entries: (params: { from: string; to: string; patientId?: string }) => ['finance', 'entries', params] as const,
+  summary: (month: string) => ['finance', 'summary', month] as const,
+  financeAll: ['finance'] as const,
+  clinic: ['clinic'] as const,
+  availability: (userId: string) => ['availability', userId] as const,
+  googleStatus: ['google', 'status'] as const,
+  profile: (userId: string) => ['profile', userId] as const,
+};
+
+/** Dados profissionais de quem assina os documentos. */
+export function useProfessionalProfile(userId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.profile(userId ?? ''),
+    queryFn: () => api.get<ProfessionalProfile>(`/users/${userId}/profile`),
+    enabled: !!userId,
+  });
+}
+
+export function useGoogleStatus(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.googleStatus,
+    queryFn: () => api.get<GoogleStatus>('/google/status'),
+    enabled,
+  });
+}
+
+export function useTeam() {
+  return useQuery({
+    queryKey: queryKeys.team,
+    queryFn: () => api.get<TeamMember[]>('/users'),
+  });
+}
+
+export function usePatients(params: { q: string; page: number; archived: boolean }) {
+  return useQuery({
+    queryKey: queryKeys.patients(params),
+    queryFn: () => api.get<Paginated<Patient>>('/patients', { ...params, pageSize: 20 }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAppointments(params: { from: string; to: string; professionalId?: string }) {
+  return useQuery({
+    queryKey: queryKeys.appointments(params),
+    queryFn: () => api.get<Appointment[]>('/appointments', params),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function usePatient(id: string) {
+  return useQuery({ queryKey: queryKeys.patient(id), queryFn: () => api.get<Patient>(`/patients/${id}`) });
+}
+
+export function usePatientAppointments(patientId: string) {
+  return useQuery({
+    queryKey: queryKeys.patientAppointments(patientId),
+    queryFn: () => api.get<Appointment[]>(`/appointments/by-patient/${patientId}`),
+  });
+}
+
+export function useRecords(patientId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.records(patientId),
+    queryFn: () => api.get<ClinicalRecord[]>(`/patients/${patientId}/records`),
+    enabled,
+    // Dados clínicos: não reaproveitar cache antigo.
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useEntries(params: { from: string; to: string; patientId?: string }, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.entries(params),
+    queryFn: () => api.get<FinancialEntry[]>('/finance/entries', params),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useSummary(month: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.summary(month),
+    queryFn: () => api.get<MonthlySummary>('/finance/summary', { month }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useClinic() {
+  return useQuery({ queryKey: queryKeys.clinic, queryFn: () => api.get<ClinicSettings>('/clinic') });
+}
+
+export function useAvailability(userId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.availability(userId ?? ''),
+    queryFn: () => api.get<AvailabilityItem[]>(`/users/${userId}/availability`),
+    enabled: !!userId,
+  });
+}

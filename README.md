@@ -1,0 +1,238 @@
+# Clínica: sistema de gestão de consultórios
+
+Sistema web para clínicas e consultórios: agenda, pacientes, prontuário eletrônico, financeiro, agendamento online, lembretes por WhatsApp e ferramentas de LGPD.
+Foi inspirado nas funcionalidades públicas do consultorio.me, mas tem layout e código próprios.
+
+```
+projeto/
+├── backend/   API em NestJS + Prisma + PostgreSQL (TypeScript)
+├── frontend/  Aplicação web em React + Vite + Tailwind (TypeScript)
+├── .github/workflows/ci.yml  Testes e build automáticos no GitHub
+└── docker-compose.yml  Banco PostgreSQL para desenvolvimento
+```
+
+## O que já funciona (versão 0.2)
+
+| Módulo | Recursos |
+|---|---|
+| **Conta** | Cadastro da clínica (o primeiro usuário vira administrador), login, logout e troca de senha |
+| **Equipe** | Membros com perfil (Administrador, Profissional ou Recepção), especialidade e cor na agenda; desativar acesso |
+| **Pacientes** | Cadastro com validação de CPF, busca, arquivamento e **ficha do paciente** com abas (atendimentos, prontuário, financeiro, privacidade) |
+| **Agenda** | Dia e semana, filtro por profissional, valor do atendimento, situação (agendado, confirmado, atendido, cancelado, faltou) e bloqueio de conflito |
+| **Prontuário** | Registros por paciente, vinculados ou não a um atendimento, **criptografados (AES-256-GCM)**, imutáveis e visíveis só para quem escreveu |
+| **Financeiro** | Recebimentos e despesas, cancelamento com histórico, **recibo com valor por extenso** (imprimir ou salvar em PDF), resumo do mês por forma de pagamento e por profissional, faltas, cancelamentos e taxa de comparecimento |
+| **Agendamento online** | Página pública `/agendar/<endereço>` em que o paciente escolhe profissional, dia e horário livre, com consentimento LGPD e proteção contra robôs |
+| **Horários** | Grade semanal de atendimento por profissional (base do agendamento online) |
+| **WhatsApp** | Botão com mensagem pronta (gratuito, envio manual) e **lembretes automáticos** pela API oficial da Meta (opcional, pago por mensagem) |
+| **Google Agenda** | Link de calendário por profissional para assinar no Google Agenda, Outlook ou iPhone |
+| **LGPD** | Consentimento registrado com data, autorização de WhatsApp, exportação dos dados do paciente, anonimização e retenção automática de registros técnicos |
+| **Qualidade** | 53 testes unitários, teste de ponta a ponta das regras de segurança e CI no GitHub Actions |
+
+### Perfis de acesso
+
+| Perfil | Pode fazer |
+|---|---|
+| Administrador | Tudo: equipe, clínica, financeiro completo, exportação e anonimização; o **próprio** prontuário |
+| Profissional | Ver e gerenciar **apenas a própria agenda**; cadastrar pacientes; o **próprio** prontuário |
+| Recepção | Agendar para todos, cadastrar pacientes e registrar recebimentos; **sem acesso ao prontuário** |
+
+**Regra do prontuário:** cada profissional lê só os registros que escreveu, e nem o administrador lê os dos outros. Os registros não podem ser editados nem apagados: para corrigir, escreve-se um novo registro. Se a clínica quiser outra regra (por exemplo, compartilhar o prontuário entre profissionais que atendem o mesmo paciente), a mudança fica em `backend/src/records/records.service.ts`.
+
+As permissões são garantidas **no backend**. O frontend só esconde o que a pessoa não pode usar.
+
+## Segurança
+
+- **Senhas** com Argon2id (algoritmo recomendado pela OWASP) e regra mínima de 10 caracteres com letras e números.
+- **Sessão em cookies httpOnly + Secure + SameSite=Strict.** O JavaScript da página não consegue ler o token, o que reduz o impacto de XSS.
+- **Token de acesso curto (15 min)** ligado a uma sessão no banco. Logout, troca de senha ou desativação do usuário cortam o acesso na hora.
+- **Refresh token rotativo**: cada renovação gera um token novo. Se um token antigo for reutilizado, o sistema entende como roubo e encerra todas as sessões do usuário.
+- **Proteção contra força bruta**: limite de tentativas por IP (5 logins por minuto) e bloqueio da conta por 15 minutos após 5 senhas erradas.
+- **Mensagem de login genérica** e tempo de resposta constante, para não revelar quais e-mails estão cadastrados.
+- **CSRF**: cookies SameSite=Strict, mais o cabeçalho obrigatório `X-Requested-With` e CORS restrito ao domínio do frontend.
+- **Isolamento entre clínicas**: toda consulta ao banco é filtrada pela clínica do usuário logado, então uma clínica nunca enxerga dados de outra.
+- **Validação rigorosa** de toda entrada. Campos não previstos fazem a requisição ser recusada.
+- **Cabeçalhos de segurança** com Helmet, limite de 100 KB no corpo das requisições e erros sem detalhes internos.
+- **Auditoria** de login, criação, alteração, visualização de paciente e arquivamento, registrando quem fez, quando e de qual IP (útil para a LGPD).
+- **Agendamento sem conflito mesmo com acessos simultâneos**, graças a transações serializáveis no PostgreSQL.
+- **Configuração validada ao iniciar**: a API não sobe com segredos fracos ou ausentes.
+- **Prontuário criptografado** com AES-256-GCM e chave própria (`RECORDS_ENCRYPTION_KEY`). Mesmo com acesso ao banco, o texto não pode ser lido sem a chave, e qualquer adulteração é detectada.
+- **Rotas públicas protegidas**: o agendamento online e o link de calendário têm limite de requisições, não expõem dados de outros pacientes e usam um campo invisível que pega robôs. O link de calendário usa um token aleatório (só o hash fica no banco), mostra apenas as iniciais do paciente e pode ser revogado.
+
+## Como rodar no Windows
+
+### 1. Instale
+
+- [Node.js 22 LTS](https://nodejs.org)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), para rodar o PostgreSQL. Se preferir, instale o PostgreSQL direto e ajuste a `DATABASE_URL`.
+
+### 2. Suba o banco
+
+```powershell
+cd C:\projeto
+docker compose up -d
+```
+
+### 3. Backend
+
+```powershell
+cd C:\projeto\backend
+copy .env.example .env
+```
+
+Abra o `.env` e preencha:
+
+- `JWT_ACCESS_SECRET` e `JWT_REFRESH_SECRET`, com valores diferentes. Para gerar cada um:
+  ```powershell
+  node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+  ```
+- `RECORDS_ENCRYPTION_KEY`, a chave do prontuário:
+  ```powershell
+  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  ```
+  > **Guarde uma cópia desta chave em local seguro** (por exemplo, um gerenciador de senhas). Sem ela, os registros de prontuário não podem mais ser lidos.
+
+Depois:
+
+```powershell
+npm install
+npx prisma migrate dev
+npm run start:dev
+```
+
+A API sobe em `http://localhost:3000/api` (teste em `/api/health`).
+
+Para criar dados de demonstração (opcional):
+
+```powershell
+$env:SEED_ADMIN_PASSWORD="EscolhaUmaSenha123"; npm run prisma:seed
+```
+
+O login fica `admin@demo.local` com a senha que você escolheu. A demonstração já vem com horários de atendimento e a página pública em `http://localhost:5173/agendar/demo`.
+
+### 4. Frontend
+
+Em outro terminal:
+
+```powershell
+cd C:\projeto\frontend
+npm install
+npm run dev
+```
+
+Acesse `http://localhost:5173` e cadastre sua clínica.
+
+> Em desenvolvimento, o Vite repassa `/api` para o backend, então frontend e API ficam na mesma origem.
+
+### 5. Testes
+
+```powershell
+cd C:\projeto\backend
+npm test                 # testes unitários
+npm run test:e2e         # testes de segurança de ponta a ponta (use um banco de TESTE)
+
+cd C:\projeto\frontend
+npm test
+```
+
+Para o `test:e2e`, crie um banco separado (por exemplo `clinica_test`), aponte o `DATABASE_URL` para ele e rode `npx prisma db push` antes. **Nunca rode os testes no banco de produção**, porque eles criam dados.
+
+Se o projeto estiver no GitHub, o arquivo `.github/workflows/ci.yml` roda tudo isso automaticamente a cada envio de código.
+
+## Configurações opcionais
+
+### Agendamento online
+
+1. Em **Minha conta** (ou em **Clínica → Horários de atendimento**, pelo administrador), cadastre os horários semanais de cada profissional.
+2. Em **Clínica → Agendamento online**, escolha o endereço da página e clique em **Ativar**.
+3. Divulgue o link (Instagram, Google Meu Negócio, WhatsApp). Os agendamentos aparecem na agenda marcados como "Marcado pela internet".
+
+Regras atuais: antecedência mínima de 2 horas e até 60 dias à frente (constantes em `backend/src/booking/booking.service.ts`).
+
+### Lembretes automáticos por WhatsApp
+
+Sem configuração nenhuma, cada agendamento tem o botão **Enviar lembrete no WhatsApp**, que abre o WhatsApp com a mensagem pronta (envio manual e gratuito).
+
+Para o envio automático, é preciso uma conta na **API oficial do WhatsApp (Cloud API da Meta)**, que cobra por mensagem:
+
+1. Crie o app e o número no painel da Meta for Developers e gere um token de acesso permanente.
+2. Crie um **modelo de mensagem** e aguarde a aprovação. O corpo deve ter 4 variáveis, nesta ordem: `{{1}}` primeiro nome, `{{2}}` data, `{{3}}` hora e `{{4}}` nome da clínica. Exemplo: *"Olá, {{1}}! Lembramos do seu atendimento em {{2}} às {{3}} na {{4}}."*
+3. No `.env` do backend, preencha `WHATSAPP_PROVIDER=meta`, `WHATSAPP_API_VERSION`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_TEMPLATE_NAME`.
+4. Em **Clínica → Lembretes por WhatsApp**, ative o envio.
+
+O sistema verifica a cada 10 minutos e manda o lembrete `REMINDER_HOURS_BEFORE` horas antes (padrão: 24), **só para pacientes que autorizaram** receber mensagens.
+
+### Google Agenda
+
+Cada profissional, em **Minha conta → Google Agenda**, gera um link e o adiciona no Google Agenda em *Outras agendas → Do URL*. A sincronização é de mão única (do sistema para o Google), e o Google atualiza assinaturas periodicamente, então mudanças podem levar algumas horas para aparecer. Em produção, defina `PUBLIC_API_URL` com o endereço público da API.
+
+### Documentos (receituário, atestado, declaração, laudo)
+
+Em **Minha conta → Dados profissionais**, cada profissional preenche nome nos documentos, conselho (CRM, CRP...), número, UF, RQE, telefone, endereço, cidade, logo e assinatura digitalizada (PNG/JPG/WebP, reduzidos no navegador e guardados no banco). Na ficha do paciente, **Documentos** abre o receituário, atestado, declaração de comparecimento ou laudo já com cabeçalho, data por extenso, assinatura e rodapé, pronto para imprimir ou salvar em PDF. Ao imprimir, uma cópia vai para o prontuário (opcional). O recibo também usa o cabeçalho e a assinatura do profissional do lançamento.
+
+A assinatura digitalizada não substitui assinatura eletrônica qualificada (ICP-Brasil), exigida em receitas de controle especial e documentos enviados apenas em formato digital.
+
+### Videochamada pelo Google Meet
+
+Atendimentos marcados como **videochamada** ganham uma sala do Meet exclusiva, criada no Google Agenda do profissional, e um botão que abre o WhatsApp com a mensagem e o link para o paciente (no Início, em "Próximo atendimento", e na janela do atendimento).
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie um projeto e ative a **Google Calendar API**.
+2. Configure a **tela de consentimento OAuth** (tipo Externo). Enquanto estiver em modo *Teste*, só os e-mails cadastrados como usuários de teste podem conectar (até 100), e a conexão expira a cada 7 dias.
+3. Crie um **ID do cliente OAuth** do tipo *Aplicativo da Web* com o URI de redirecionamento `<PUBLIC_API_URL>/google/callback` (ex.: `http://localhost:3000/api/google/callback`).
+4. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no `.env` (ou nas variáveis do Railway).
+5. Cada profissional conecta a própria conta em **Minha conta → Videochamada pelo Google Meet**.
+
+O sistema não convida o paciente pelo Google: o evento leva só as iniciais, e o paciente pede para entrar na sala. Remarcar atualiza o horário do evento; cancelar, desmarcar a videochamada ou trocar o profissional apaga a sala.
+
+## LGPD: o que o sistema faz e o que depende da clínica
+
+O sistema oferece:
+
+- **Consentimento** com data registrada (no cadastro ou no agendamento online) e autorização separada para WhatsApp.
+- **Acesso e portabilidade**: na ficha do paciente, aba *Privacidade*, o administrador baixa um arquivo com todos os dados cadastrais, atendimentos e pagamentos.
+- **Eliminação**: anonimização dos dados pessoais e cancelamento de atendimentos futuros. Fica **bloqueada para pacientes com prontuário**, porque a Lei 13.787/2018 (art. 6º) exige guardar o prontuário por no mínimo 20 anos a partir do último registro. Conselhos profissionais podem ter regras próprias, então confirme com o seu.
+- **Retenção automática** (todo dia às 03:15): apaga sessões de login vencidas há mais de 30 dias e registros de auditoria mais antigos que `AUDIT_RETENTION_DAYS` (padrão: 1825 dias). Prontuários, atendimentos e lançamentos financeiros **não** são apagados automaticamente.
+- **Trilha de auditoria** de acessos e alterações.
+
+Fica a cargo da clínica, com orientação jurídica: política de privacidade e termo de consentimento, prazos de guarda de documentos financeiros e fiscais, nomeação de encarregado (DPO) e contrato com os fornecedores de hospedagem.
+
+## Hospedagem com custo baixo
+
+O custo de hospedagem é praticamente o mesmo entre NestJS e Express, porque os dois são Node.js. O que muda o preço é **onde** você hospeda.
+
+Sugestão para começar gastando pouco:
+
+| Parte | Onde | Custo aproximado |
+|---|---|---|
+| Frontend (arquivos estáticos) | Cloudflare Pages, Netlify ou Vercel | plano gratuito |
+| API + PostgreSQL | Railway (plano Hobby) | a partir de US$ 5/mês, com créditos de uso incluídos |
+| Domínio próprio | Registro.br (.com.br) | anuidade do domínio |
+
+Alternativas: Render (cerca de US$ 7/mês pela API e um valor parecido pelo banco) ou uma VPS própria rodando o `Dockerfile`. Confira sempre os preços atuais no site de cada serviço, porque eles mudam.
+
+**Importante:** use o **mesmo domínio** para os dois, por exemplo `app.suaclinica.com.br` (frontend) e `api.suaclinica.com.br` (API). Os cookies de sessão são `SameSite=Strict`, e domínios diferentes como `*.vercel.app` e `*.railway.app` bloqueariam o login. No frontend, defina `VITE_API_URL=https://api.suaclinica.com.br/api` no build. No backend, defina `FRONTEND_URL=https://app.suaclinica.com.br` e `NODE_ENV=production`.
+
+### Serviço único no Railway (sem domínio próprio)
+
+O `Dockerfile` da raiz gera uma imagem só, em que a API também entrega o site. Como tudo fica no mesmo endereço (`https://<nome>.up.railway.app`), os cookies funcionam sem domínio próprio.
+
+```powershell
+npm i -g @railway/cli
+railway login
+cd C:\Projetos\agenda-clinica
+railway up --ci        # publica a versão atual (o projeto já está vinculado)
+railway logs           # acompanha o servidor
+```
+
+Variáveis do serviço no Railway: `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `NODE_ENV=production`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `RECORDS_ENCRYPTION_KEY`, `FRONTEND_URL` e `PUBLIC_API_URL` (o endereço do serviço, o segundo terminando em `/api`). Ao ligar um domínio próprio depois, atualize essas duas últimas.
+
+O `package-lock.json` (backend e frontend) e a pasta `backend/prisma/migrations` já fazem parte do projeto: mantenha-os no git. O lockfile fixa as versões das bibliotecas (a imagem Docker usa `npm ci`), e em produção o container aplica as migrações ao iniciar. Ao mudar o `schema.prisma`, rode `npx prisma migrate dev --name descricao-da-mudanca` para gerar uma migração nova e faça commit dela.
+
+Em produção, configure no painel da hospedagem todas as variáveis do `.env.example`, com valores próprios, e faça **backup diário do banco**. Guarde a `RECORDS_ENCRYPTION_KEY` fora do servidor também, porque sem ela o backup do prontuário não pode ser lido.
+
+## Próximos passos possíveis
+
+1. **Confirmação pelo paciente** por resposta no WhatsApp (exige receber mensagens da Meta por webhook).
+2. **Sincronização de mão dupla com o Google Agenda** (exige criar um app OAuth no Google Cloud).
+3. **Emissão de nota fiscal de serviço** (depende da prefeitura e de um provedor de NFS-e).
+4. **Assinatura digital** do prontuário com certificado ICP-Brasil.
+5. **Autenticação em dois fatores** para administradores.

@@ -1,0 +1,163 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AppointmentSource, Role } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { assertNoOverlap, FREE_SLOT_STATUSES, serializable, Tx } from '../common/scheduling';
+import { addDaysYmd, zonedParts, zonedToUtc } from '../common/timezone';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateBookingDto } from './booking.dto';
+import { computeSlots, Interval } from './slots';
+
+/** Antecedência mínima para marcar pela internet. */
+const MIN_LEAD_MINUTES = 120;
+/** Até quantos dias à frente o paciente pode marcar. */
+const MAX_DAYS_AHEAD = 60;
+
+export interface PublicClinic {
+  name: string;
+  timezone: string;
+  professionals: { id: string; name: string; specialty: string | null }[];
+}
+
+export interface BookingConfirmation {
+  startsAt: Date;
+  endsAt: Date;
+  professionalName: string;
+}
+
+/**
+ * Agendamento online pela página pública da clínica.
+ * Rotas abertas: nunca devolvem dados de pacientes nem detalhes da agenda, só horários livres.
+ */
+@Injectable()
+export class BookingService {
+  private readonly logger = new Logger(BookingService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async getClinic(slug: string): Promise<PublicClinic> {
+    const clinic = await this.findClinic(slug);
+    const professionals = await this.prisma.user.findMany({
+      where: {
+        clinicId: clinic.id,
+        active: true,
+        role: { in: [Role.ADMIN, Role.PROFESSIONAL] },
+        availability: { some: {} },
+      },
+      select: { id: true, name: true, specialty: true },
+      orderBy: { name: 'asc' },
+    });
+    return { name: clinic.name, timezone: clinic.timezone, professionals };
+  }
+
+  async getSlots(slug: string, professionalId: string, ymd: string): Promise<string[]> {
+    const clinic = await this.findClinic(slug);
+    const slots = await this.slotsFor(this.prisma, clinic, professionalId, ymd);
+    return slots.map((s) => s.start.toISOString());
+  }
+
+  async book(slug: string, dto: CreateBookingDto, ip?: string): Promise<BookingConfirmation> {
+    const clinic = await this.findClinic(slug);
+    const startsAt = new Date(dto.startsAt);
+    const ymd = zonedParts(startsAt, clinic.timezone).ymd;
+
+    if (dto.website) {
+      // Robô: fingimos sucesso para não ensinar a ele como contornar.
+      this.logger.warn(`Agendamento descartado (honeypot) na clínica ${clinic.id}`);
+      return { startsAt, endsAt: startsAt, professionalName: '' };
+    }
+
+    return serializable(this.prisma, async (tx) => {
+      const slot = (await this.slotsFor(tx, clinic, dto.professionalId, ymd)).find((s) => s.start.getTime() === startsAt.getTime());
+      if (!slot) throw new ConflictException('Este horário não está mais disponível. Escolha outro.');
+      await assertNoOverlap(tx, dto.professionalId, slot.start, slot.end);
+
+      const patientId = await this.findOrCreatePatient(tx, clinic.id, dto);
+      const appointment = await tx.appointment.create({
+        data: {
+          clinicId: clinic.id,
+          patientId,
+          professionalId: dto.professionalId,
+          startsAt: slot.start,
+          endsAt: slot.end,
+          source: AppointmentSource.ONLINE,
+        },
+        select: { id: true, startsAt: true, endsAt: true, professional: { select: { name: true } } },
+      });
+      await this.audit.log({ clinicId: clinic.id, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: appointment.id, ip });
+      return { startsAt: appointment.startsAt, endsAt: appointment.endsAt, professionalName: appointment.professional.name };
+    });
+  }
+
+  // ---------- auxiliares ----------
+
+  private async findClinic(slug: string) {
+    const clinic = await this.prisma.clinic.findFirst({
+      where: { slug, onlineBookingEnabled: true },
+      select: { id: true, name: true, timezone: true },
+    });
+    if (!clinic) throw new NotFoundException('Página de agendamento não encontrada');
+    return clinic;
+  }
+
+  private async slotsFor(db: Tx, clinic: { id: string; timezone: string }, professionalId: string, ymd: string): Promise<Interval[]> {
+    const today = zonedParts(new Date(), clinic.timezone).ymd;
+    if (ymd < today || ymd > addDaysYmd(today, MAX_DAYS_AHEAD)) {
+      throw new BadRequestException(`Escolha uma data entre hoje e os próximos ${MAX_DAYS_AHEAD} dias`);
+    }
+
+    const professional = await db.user.findFirst({
+      where: { id: professionalId, clinicId: clinic.id, active: true, role: { in: [Role.ADMIN, Role.PROFESSIONAL] } },
+      select: { availability: { select: { weekday: true, startMinute: true, endMinute: true, slotMinutes: true } } },
+    });
+    if (!professional) throw new NotFoundException('Profissional não encontrado');
+
+    const dayStart = zonedToUtc(ymd, 0, clinic.timezone);
+    const dayEnd = zonedToUtc(addDaysYmd(ymd, 1), 0, clinic.timezone);
+    const busy = await db.appointment.findMany({
+      where: { professionalId, status: { notIn: FREE_SLOT_STATUSES }, startsAt: { lt: dayEnd }, endsAt: { gt: dayStart } },
+      select: { startsAt: true, endsAt: true },
+    });
+
+    return computeSlots({
+      ymd,
+      timeZone: clinic.timezone,
+      availability: professional.availability,
+      busy: busy.map((b) => ({ start: b.startsAt, end: b.endsAt })),
+      now: new Date(),
+      minLeadMinutes: MIN_LEAD_MINUTES,
+    });
+  }
+
+  /**
+   * Reaproveita o cadastro só quando telefone E nome batem exatamente,
+   * para não misturar dados de pessoas diferentes que dividem um telefone.
+   */
+  private async findOrCreatePatient(tx: Tx, clinicId: string, dto: CreateBookingDto): Promise<string> {
+    const existing = await tx.patient.findFirst({
+      where: { clinicId, phone: dto.phone, name: { equals: dto.name, mode: 'insensitive' }, anonymizedAt: null },
+      select: { id: true, archivedAt: true },
+    });
+    if (existing) {
+      await tx.patient.update({
+        where: { id: existing.id },
+        data: { consentAt: new Date(), archivedAt: null, ...(dto.whatsappOptIn !== undefined && { whatsappOptIn: dto.whatsappOptIn }) },
+      });
+      return existing.id;
+    }
+    const created = await tx.patient.create({
+      data: {
+        clinicId,
+        name: dto.name,
+        phone: dto.phone,
+        email: dto.email ?? null,
+        consentAt: new Date(),
+        whatsappOptIn: dto.whatsappOptIn ?? false,
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+}

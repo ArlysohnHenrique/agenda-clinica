@@ -1,0 +1,74 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import { AuthUser } from '../common/auth-user';
+import { REFRESH_COOKIE } from '../common/cookies';
+import { CurrentUser, Public } from '../common/decorators';
+import { AuthCookies } from './auth-cookies';
+import { LoginDto, RegisterDto } from './auth.dto';
+import { AuthService, PublicUser, RefreshRaceException, RequestMeta } from './auth.service';
+
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly cookies: AuthCookies,
+  ) {}
+
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 60 * 60_000 } })
+  @Post('register')
+  async register(@Body() dto: RegisterDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<PublicUser> {
+    const tokens = await this.auth.register(dto, this.meta(req));
+    this.cookies.set(res, tokens);
+    return this.auth.me(tokens.userId);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @Post('login')
+  async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<PublicUser> {
+    const tokens = await this.auth.login(dto, this.meta(req));
+    this.cookies.set(res, tokens);
+    return this.auth.me(tokens.userId);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Post('refresh')
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    try {
+      const tokens = await this.auth.refresh(this.readRefreshCookie(req), this.meta(req));
+      this.cookies.set(res, tokens);
+    } catch (error) {
+      if (!(error instanceof RefreshRaceException)) this.cookies.clear(res);
+      throw error;
+    }
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Post('logout')
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.auth.logout(this.readRefreshCookie(req));
+    this.cookies.clear(res);
+  }
+
+  @Get('me')
+  me(@CurrentUser() user: AuthUser): Promise<PublicUser> {
+    return this.auth.me(user.id);
+  }
+
+  // ---------- auxiliares ----------
+
+  private meta(req: Request): RequestMeta {
+    return { ip: req.ip, userAgent: req.get('user-agent') };
+  }
+
+  private readRefreshCookie(req: Request): string | undefined {
+    const value: unknown = req.cookies?.[REFRESH_COOKIE];
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
+  }
+}

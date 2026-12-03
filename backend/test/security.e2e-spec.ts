@@ -1,0 +1,142 @@
+/**
+ * Testes de ponta a ponta das regras de segurança, contra um PostgreSQL real.
+ * Rodam no CI (GitHub Actions) com um banco descartável. Localmente:
+ *   DATABASE_URL=<banco de TESTE> npm run test:e2e
+ * ATENÇÃO: os testes criam dados. Nunca aponte para o banco de produção.
+ */
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.setup';
+
+const H = { 'X-Requested-With': 'XMLHttpRequest' };
+const unique = Date.now().toString(36);
+const PASSWORD = 'senhaDeTeste123';
+
+describe('segurança da API (e2e)', () => {
+  let app: NestExpressApplication;
+  let clinicA: ReturnType<typeof request.agent>;
+  let clinicB: ReturnType<typeof request.agent>;
+  let patientA: string;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configureApp(app);
+    await app.init();
+
+    clinicA = request.agent(app.getHttpServer());
+    clinicB = request.agent(app.getHttpServer());
+    await clinicA
+      .post('/api/auth/register')
+      .set(H)
+      .send({ clinicName: 'Clínica A', name: 'Admin A', email: `a-${unique}@teste.local`, password: PASSWORD })
+      .expect(201);
+    await clinicB
+      .post('/api/auth/register')
+      .set(H)
+      .send({ clinicName: 'Clínica B', name: 'Admin B', email: `b-${unique}@teste.local`, password: PASSWORD })
+      .expect(201);
+
+    const res = await clinicA.post('/api/patients').set(H).send({ name: 'Paciente da Clínica A', consent: true }).expect(201);
+    patientA = res.body.id;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('exige login nas rotas privadas', async () => {
+    await request(app.getHttpServer()).get('/api/patients').expect(401);
+  });
+
+  it('bloqueia alterações sem o cabeçalho anti-CSRF', async () => {
+    await clinicA.post('/api/patients').send({ name: 'Sem cabeçalho' }).expect(403);
+  });
+
+  it('recusa campos não previstos', async () => {
+    await clinicA.post('/api/patients').set(H).send({ name: 'Paciente', clinicId: 'outra' }).expect(400);
+  });
+
+  it('não deixa uma clínica ver pacientes de outra', async () => {
+    await clinicB.get(`/api/patients/${patientA}`).expect(404);
+    await clinicB.patch(`/api/patients/${patientA}`).set(H).send({ name: 'Invasor' }).expect(404);
+    const list = await clinicB.get('/api/patients').expect(200);
+    expect(list.body.items).toEqual([]);
+  });
+
+  it('dá a mesma resposta para e-mail inexistente e senha errada', async () => {
+    const wrongPassword = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .set(H)
+      .send({ email: `a-${unique}@teste.local`, password: 'senhaErrada999' });
+    const unknownEmail = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .set(H)
+      .send({ email: `ninguem-${unique}@teste.local`, password: 'senhaErrada999' });
+    expect(wrongPassword.status).toBe(401);
+    expect(unknownEmail.status).toBe(401);
+    expect(wrongPassword.body.message).toBe(unknownEmail.body.message);
+  });
+
+  describe('prontuário', () => {
+    let professional: ReturnType<typeof request.agent>;
+    let receptionist: ReturnType<typeof request.agent>;
+
+    beforeAll(async () => {
+      const proEmail = `pro-${unique}@teste.local`;
+      const recEmail = `rec-${unique}@teste.local`;
+      await clinicA.post('/api/users').set(H).send({ name: 'Profissional', email: proEmail, role: 'PROFESSIONAL', password: PASSWORD }).expect(201);
+      await clinicA.post('/api/users').set(H).send({ name: 'Recepção', email: recEmail, role: 'RECEPTIONIST', password: PASSWORD }).expect(201);
+
+      professional = request.agent(app.getHttpServer());
+      receptionist = request.agent(app.getHttpServer());
+      await professional.post('/api/auth/login').set(H).send({ email: proEmail, password: PASSWORD }).expect(200);
+      await receptionist.post('/api/auth/login').set(H).send({ email: recEmail, password: PASSWORD }).expect(200);
+
+      await clinicA.post(`/api/patients/${patientA}/records`).set(H).send({ content: 'Registro sigiloso do administrador' }).expect(201);
+    });
+
+    it('cada profissional vê apenas os próprios registros', async () => {
+      const own = await clinicA.get(`/api/patients/${patientA}/records`).expect(200);
+      expect(own.body).toHaveLength(1);
+      expect(own.body[0].content).toBe('Registro sigiloso do administrador');
+
+      const other = await professional.get(`/api/patients/${patientA}/records`).expect(200);
+      expect(other.body).toEqual([]);
+    });
+
+    it('a recepção não acessa o prontuário', async () => {
+      await receptionist.get(`/api/patients/${patientA}/records`).expect(403);
+      await receptionist.post(`/api/patients/${patientA}/records`).set(H).send({ content: 'x' }).expect(403);
+    });
+
+    it('outra clínica não acessa o prontuário', async () => {
+      await clinicB.get(`/api/patients/${patientA}/records`).expect(404);
+    });
+
+    it('não permite anonimizar paciente com prontuário (guarda legal)', async () => {
+      await clinicA.post(`/api/patients/${patientA}/anonymize`).set(H).expect(409);
+    });
+
+    it('a recepção não registra despesas', async () => {
+      await receptionist
+        .post('/api/finance/entries')
+        .set(H)
+        .send({ type: 'EXPENSE', amountCents: 1000, method: 'PIX', category: 'Aluguel', date: '2026-12-01' })
+        .expect(403);
+    });
+  });
+
+  it('depois do logout, o token de acesso antigo deixa de valer', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const login = await agent.post('/api/auth/login').set(H).send({ email: `b-${unique}@teste.local`, password: PASSWORD }).expect(200);
+    const cookies = ([] as string[]).concat(login.headers['set-cookie'] ?? []);
+    const accessCookie = cookies.find((c) => c.startsWith('access_token='))!.split(';')[0];
+
+    await agent.post('/api/auth/logout').set(H).expect(204);
+    await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', accessCookie).expect(401);
+  });
+});

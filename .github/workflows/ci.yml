@@ -1,0 +1,95 @@
+# Integração contínua: a cada push ou pull request, confere tipos, roda os testes e gera o build.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: clinica
+          POSTGRES_PASSWORD: clinica-ci
+          POSTGRES_DB: clinica_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clinica"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Valores só para o banco descartável do CI; não são segredos de produção.
+      NODE_ENV: test
+      DATABASE_URL: postgresql://clinica:clinica-ci@localhost:5432/clinica_test?schema=public
+      FRONTEND_URL: http://localhost:5173
+      JWT_ACCESS_SECRET: ci-access-secret-only-for-tests-0123456789abcdef
+      JWT_REFRESH_SECRET: ci-refresh-secret-only-for-tests-0123456789abcdef
+      RECORDS_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar dependências
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Validar e gerar o cliente do banco
+        run: npx prisma validate && npx prisma generate
+      - name: Checar tipos
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Testes unitários
+        run: npm test
+      - name: Criar tabelas no banco de teste
+        run: npx prisma db push --skip-generate
+      - name: Testes de ponta a ponta (segurança)
+        run: npm run test:e2e
+      - name: Build
+        run: npm run build
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar dependências
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Checar tipos
+        run: npm run typecheck
+      - name: Testes unitários
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  dependencias:
+    # Avisa sobre bibliotecas com vulnerabilidades conhecidas (não bloqueia o build).
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cd backend && npm install --package-lock-only && npm audit --omit=dev --audit-level=high
+      - run: cd frontend && npm install --package-lock-only && npm audit --omit=dev --audit-level=high

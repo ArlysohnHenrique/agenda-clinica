@@ -1,0 +1,156 @@
+export type Role = 'ADMIN' | 'PROFESSIONAL' | 'RECEPTIONIST';
+
+export type AppointmentStatus = 'SCHEDULED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
+
+export interface Me {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  specialty: string | null;
+  color: string;
+  clinic: { id: string; name: string };
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  specialty: string | null;
+  color: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface Patient {
+  id: string;
+  name: string;
+  cpf: string | null;
+  birthDate: string | null;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  consentAt: string | null;
+  whatsappOptIn: boolean;
+  anonymizedAt: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface Appointment {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+  status: AppointmentStatus;
+  /** ONLINE = marcado pelo paciente na página pública (não tem relação com videochamada). */
+  source: 'STAFF' | 'ONLINE';
+  /** Atendimento por videochamada. */
+  videoCall: boolean;
+  /** Sala do Google Meet exclusiva deste atendimento (criada sob demanda). */
+  meetingUrl: string | null;
+  priceCents: number | null;
+  notes: string | null;
+  reminderSentAt: string | null;
+  patient: { id: string; name: string; phone: string | null };
+  professional: { id: string; name: string; color: string };
+}
+
+/** Situação da conexão do usuário logado com o Google. */
+export interface GoogleStatus {
+  /** A clínica configurou as credenciais do Google no servidor. */
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+}
+
+export type PaymentMethod = 'PIX' | 'CASH' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'BANK_TRANSFER' | 'HEALTH_INSURANCE' | 'OTHER';
+export type EntryType = 'INCOME' | 'EXPENSE';
+
+export interface FinancialEntry {
+  id: string;
+  type: EntryType;
+  amountCents: number;
+  method: PaymentMethod;
+  category: string;
+  description: string | null;
+  date: string;
+  canceledAt: string | null;
+  createdAt: string;
+  patient: { id: string; name: string } | null;
+  professional: { id: string; name: string } | null;
+  appointment: { id: string; startsAt: string } | null;
+  createdBy: { id: string; name: string };
+}
+
+export interface Receipt {
+  entry: FinancialEntry;
+  clinicName: string;
+  patientCpf: string | null;
+}
+
+export interface MonthlySummary {
+  incomeCents: number;
+  expenseCents: number;
+  balanceCents: number;
+  incomeByMethod: { method: PaymentMethod; cents: number }[];
+  incomeByProfessional: { id: string | null; name: string; cents: number }[];
+  expenseByCategory: { category: string; cents: number }[];
+  daily: { date: string; incomeCents: number; expenseCents: number }[];
+  appointments: { total: number; completed: number; canceled: number; noShow: number; attendanceRate: number | null };
+}
+
+export interface ClinicalRecord {
+  id: string;
+  content: string;
+  createdAt: string;
+  appointment: { id: string; startsAt: string } | null;
+}
+
+export interface ClinicSettings {
+  id: string;
+  name: string;
+  timezone: string;
+  slug: string | null;
+  onlineBookingEnabled: boolean;
+  remindersEnabled: boolean;
+  whatsappConfigured: boolean;
+}
+
+export interface AvailabilityItem {
+  weekday: number;
+  startMinute: number;
+  endMinute: number;
+  slotMinutes: number;
+}
+
+export interface PublicClinic {
+  name: string;
+  timezone: string;
+  professionals: { id: string; name: string; specialty: string | null }[];
+}
+
+/** Dados profissionais impressos nos documentos (receituário, atestado, laudo, recibo). */
+export interface ProfessionalProfile {
+  id: string;
+  name: string;
+  docName: string | null;
+  specialty: string | null;
+  councilType: string | null;
+  councilNumber: string | null;
+  councilState: string | null;
+  rqe: string | null;
+  docPhone: string | null;
+  docAddress: string | null;
+  docCity: string | null;
+  /** Data URL da imagem, pronta para <img src>. */
+  logo: string | null;
+  signature: string | null;
+}

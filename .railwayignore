@@ -1,0 +1,5 @@
+# Arquivos que o "railway up" não envia (além dos do .gitignore).
+**/node_modules
+**/dist
+**/.env
+*.zip

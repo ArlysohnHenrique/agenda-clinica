@@ -1,0 +1,13 @@
+import { describe, expect, it } from 'vitest';
+import type { Appointment } from '@/types';
+import { layoutDay } from './layout';
+
+const appt = (id: string, start: string, end: string) =>
+  ({ id, startsAt: `2026-12-03T${start}:00.000Z`, endsAt: `2026-12-03T${end}:00.000Z` }) as Appointment;
+
+describe('posicionamento na agenda', () => {
+  it('coloca lado a lado os atendimentos que se sobrepõem', () => {
+    const result = layoutDay([appt('a', '09:00', '10:00'), appt('b', '09:30', '10:30'), appt('c', '10:00', '11:00'), appt('d', '12:00', '12:30')]);
+    expect(result.map((r) => `${r.appointment.id}:${r.lane}/${r.lanes}`)).toEqual(['a:0/2', 'b:1/2', 'c:0/2', 'd:0/1']);
+  });
+});

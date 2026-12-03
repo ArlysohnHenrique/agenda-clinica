@@ -1,0 +1,86 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { AuthService } from '../auth/auth.service';
+import { hashPassword, verifyPassword } from '../auth/password';
+import { AuthUser } from '../common/auth-user';
+import { PrismaService } from '../prisma/prisma.service';
+import { ChangePasswordDto, CreateUserDto, UpdateUserDto } from './users.dto';
+
+/** Campos que podem sair da API. Nunca inclui hash de senha ou dados de bloqueio. */
+const userSelect = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  specialty: true,
+  color: true,
+  active: true,
+  createdAt: true,
+} satisfies Prisma.UserSelect;
+
+export type UserView = Prisma.UserGetPayload<{ select: typeof userSelect }>;
+
+@Injectable()
+export class UsersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly auth: AuthService,
+  ) {}
+
+  list(actor: AuthUser): Promise<UserView[]> {
+    return this.prisma.user.findMany({
+      where: { clinicId: actor.clinicId },
+      select: userSelect,
+      orderBy: [{ active: 'desc' }, { name: 'asc' }],
+    });
+  }
+
+  async create(actor: AuthUser, dto: CreateUserDto): Promise<UserView> {
+    const { password, ...data } = dto;
+    try {
+      const user = await this.prisma.user.create({
+        data: { ...data, clinicId: actor.clinicId, passwordHash: await hashPassword(password) },
+        select: userSelect,
+      });
+      await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE', entity: 'User', entityId: user.id });
+      return user;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Já existe um usuário com este e-mail');
+      }
+      throw error;
+    }
+  }
+
+  async update(actor: AuthUser, id: string, dto: UpdateUserDto): Promise<UserView> {
+    await this.ensureInClinic(actor, id);
+
+    // Evita que o administrador perca o próprio acesso por engano.
+    if (id === actor.id && (dto.active === false || (dto.role && dto.role !== actor.role))) {
+      throw new BadRequestException('Você não pode desativar nem alterar o papel da sua própria conta');
+    }
+
+    const user = await this.prisma.user.update({ where: { id }, data: dto, select: userSelect });
+    if (dto.active === false) await this.auth.revokeAllSessions(id);
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'User', entityId: id });
+    return user;
+  }
+
+  async changeOwnPassword(actor: AuthUser, dto: ChangePasswordDto): Promise<void> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { passwordHash: true } });
+    if (!(await verifyPassword(user.passwordHash, dto.currentPassword))) {
+      throw new BadRequestException('Senha atual incorreta');
+    }
+    await this.prisma.user.update({ where: { id: actor.id }, data: { passwordHash: await hashPassword(dto.newPassword) } });
+    // Encerra todas as sessões; o usuário fará login de novo com a nova senha.
+    await this.auth.revokeAllSessions(actor.id);
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CHANGE_PASSWORD', entity: 'User', entityId: actor.id });
+  }
+
+  private async ensureInClinic(actor: AuthUser, id: string): Promise<void> {
+    const exists = await this.prisma.user.count({ where: { id, clinicId: actor.clinicId } });
+    if (!exists) throw new NotFoundException('Usuário não encontrado');
+  }
+}

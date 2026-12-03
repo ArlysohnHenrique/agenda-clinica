@@ -1,0 +1,107 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+import { Button } from '@/components/ui/Button';
+import { Checkbox, Input, Textarea } from '@/components/ui/Field';
+import { Modal } from '@/components/ui/Modal';
+import { api, ApiError } from '@/lib/api';
+import { formatCpf } from '@/lib/format';
+import { queryKeys } from '@/lib/queries';
+import { isValidCpf } from '@/lib/validation';
+import type { Patient } from '@/types';
+
+const schema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome completo').max(120),
+  cpf: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || isValidCpf(v), 'CPF inválido'),
+  birthDate: z.string(),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || /^\d{10,13}$/.test(v.replace(/\D/g, '')), 'Telefone inválido'),
+  email: z.string().trim().refine((v) => v === '' || z.string().email().safeParse(v).success, 'E-mail inválido'),
+  notes: z.string().max(2000, 'Máximo de 2000 caracteres'),
+  consent: z.boolean(),
+  whatsappOptIn: z.boolean(),
+});
+type FormData = z.infer<typeof schema>;
+
+interface Props {
+  open: boolean;
+  patient: Patient | null;
+  onClose: () => void;
+}
+
+export function PatientFormModal({ open, patient, onClose }: Props) {
+  return (
+    <Modal open={open} onClose={onClose} title={patient ? 'Editar paciente' : 'Novo paciente'} description="Somente o nome é obrigatório.">
+      {/* key: reinicia o formulário a cada paciente aberto */}
+      <PatientForm key={patient?.id ?? 'new'} patient={patient} onDone={onClose} />
+    </Modal>
+  );
+}
+
+function PatientForm({ patient, onDone }: { patient: Patient | null; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      name: patient?.name ?? '',
+      cpf: patient?.cpf ? formatCpf(patient.cpf) : '',
+      birthDate: patient?.birthDate?.slice(0, 10) ?? '',
+      phone: patient?.phone ?? '',
+      email: patient?.email ?? '',
+      notes: patient?.notes ?? '',
+      consent: !!patient?.consentAt,
+      whatsappOptIn: patient?.whatsappOptIn ?? false,
+    },
+  });
+
+  const mutation = useMutation({
+    mutationFn: (data: FormData) =>
+      patient ? api.patch<Patient>(`/patients/${patient.id}`, data) : api.post<Patient>('/patients', data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patientsAll });
+      toast.success(patient ? 'Paciente atualizado' : 'Paciente cadastrado');
+      onDone();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Erro ao salvar'),
+  });
+
+  return (
+    <form onSubmit={handleSubmit((data) => mutation.mutate(data))} className="space-y-4" noValidate>
+      <Input label="Nome completo" autoFocus error={errors.name?.message} {...register('name')} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label="CPF" inputMode="numeric" placeholder="000.000.000-00" error={errors.cpf?.message} {...register('cpf')} />
+        <Input label="Data de nascimento" type="date" error={errors.birthDate?.message} {...register('birthDate')} />
+        <Input label="Telefone / WhatsApp" inputMode="tel" placeholder="(11) 99999-9999" error={errors.phone?.message} {...register('phone')} />
+        <Input label="E-mail" type="email" error={errors.email?.message} {...register('email')} />
+      </div>
+      <Textarea label="Observações" hint="Informações administrativas. Dados clínicos vão no prontuário." error={errors.notes?.message} {...register('notes')} />
+      <div className="space-y-1 rounded-xl border border-slate-100 p-3">
+        <Checkbox
+          label="O paciente autorizou o uso dos dados pessoais para o atendimento"
+          hint="Consentimento exigido pela LGPD. A data fica registrada."
+          {...register('consent')}
+        />
+        <Checkbox label="Aceita receber lembretes por WhatsApp" {...register('whatsappOptIn')} />
+      </div>
+      <div className="flex justify-end gap-2 pt-2">
+        <Button variant="secondary" onClick={onDone}>
+          Cancelar
+        </Button>
+        <Button type="submit" loading={mutation.isPending}>
+          Salvar
+        </Button>
+      </div>
+    </form>
+  );
+}

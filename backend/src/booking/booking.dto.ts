@@ -1,0 +1,49 @@
+import { Equals, IsBoolean, IsDateString, IsEmail, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { NormalizeEmail, OnlyDigits, Trim } from '../common/validation';
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+export class SlotsQuery {
+  @IsUUID('4')
+  professionalId: string;
+
+  @Matches(YMD, { message: 'Data inválida' })
+  date: string;
+}
+
+export class CreateBookingDto {
+  @IsUUID('4')
+  professionalId: string;
+
+  @IsDateString({ strict: true })
+  startsAt: string;
+
+  @Trim()
+  @IsString()
+  @Length(2, 120, { message: 'Informe seu nome completo' })
+  name: string;
+
+  @OnlyDigits()
+  @Length(10, 13, { message: 'Telefone inválido' })
+  phone: string;
+
+  @IsOptional()
+  @NormalizeEmail()
+  @IsEmail({}, { message: 'E-mail inválido' })
+  @MaxLength(254)
+  email?: string | null;
+
+  /** Consentimento obrigatório para tratar os dados (LGPD). */
+  @Equals(true, { message: 'É preciso aceitar o uso dos seus dados para agendar' })
+  consent: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  whatsappOptIn?: boolean;
+
+  /** Campo invisível para pessoas. Se vier preenchido, é um robô. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  website?: string;
+}

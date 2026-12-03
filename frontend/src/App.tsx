@@ -1,0 +1,65 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './auth/AuthContext';
+import { RequireAuth, RequireGuest, RequireRole } from './auth/guards';
+import { AppLayout } from './components/layout/AppLayout';
+import { AgendaPage } from './pages/AgendaPage';
+import { ClinicSettingsPage } from './pages/ClinicSettingsPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { FinancePage } from './pages/FinancePage';
+import { LoginPage } from './pages/LoginPage';
+import { PatientDetailPage } from './pages/PatientDetailPage';
+import { PatientDocumentPage } from './pages/PatientDocumentPage';
+import { PatientsPage } from './pages/PatientsPage';
+import { PublicBookingPage } from './pages/PublicBookingPage';
+import { ReceiptPage } from './pages/ReceiptPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { TeamPage } from './pages/TeamPage';
+
+export function App() {
+  return (
+    <Routes>
+      {/* Página pública do paciente: fica fora do controle de login. */}
+      <Route path="/agendar/:slug" element={<PublicBookingPage />} />
+      <Route path="*" element={<PrivateApp />} />
+    </Routes>
+  );
+}
+
+function PrivateApp() {
+  return (
+    <AuthProvider>
+      <Routes>
+        <Route element={<RequireGuest />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/cadastro" element={<RegisterPage />} />
+        </Route>
+
+        <Route element={<RequireAuth />}>
+          <Route element={<RequireRole roles={['ADMIN', 'RECEPTIONIST']} />}>
+            <Route path="/recibo/:id" element={<ReceiptPage />} />
+          </Route>
+          <Route element={<RequireRole roles={['ADMIN', 'PROFESSIONAL']} />}>
+            <Route path="/pacientes/:id/documento" element={<PatientDocumentPage />} />
+          </Route>
+          <Route element={<AppLayout />}>
+            <Route index element={<DashboardPage />} />
+            <Route path="agenda" element={<AgendaPage />} />
+            <Route path="pacientes" element={<PatientsPage />} />
+            <Route path="pacientes/:id" element={<PatientDetailPage />} />
+            <Route path="configuracoes" element={<SettingsPage />} />
+            <Route element={<RequireRole roles={['ADMIN', 'RECEPTIONIST']} />}>
+              <Route path="financeiro" element={<FinancePage />} />
+            </Route>
+            <Route element={<RequireRole roles={['ADMIN']} />}>
+              <Route path="equipe" element={<TeamPage />} />
+              <Route path="clinica" element={<ClinicSettingsPage />} />
+            </Route>
+          </Route>
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthProvider>
+  );
+}

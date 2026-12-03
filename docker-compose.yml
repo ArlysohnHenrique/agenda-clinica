@@ -1,0 +1,17 @@
+# Banco de dados para desenvolvimento local.
+# Uso: docker compose up -d
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: clinica
+      POSTGRES_PASSWORD: troque-esta-senha
+      POSTGRES_DB: clinica
+    ports:
+      - "127.0.0.1:5432:5432" # só acessível pela própria máquina
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
