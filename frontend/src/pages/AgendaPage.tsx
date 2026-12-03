@@ -205,7 +205,7 @@ function DayColumn({ day, appointments, onEmptyClick, onAppointmentClick }: DayC
               borderLeftColor: appointment.professional.color,
               backgroundColor: `${appointment.professional.color}1a`,
             }}
-            title={`${appointment.patient.name} · ${STATUS_LABEL[appointment.status]}`}
+            title={`${appointment.patient.name} · ${STATUS_LABEL[appointment.status]}${appointment.financialEntries?.length ? ' · Pago' : ''}`}
           >
             <p className="truncate font-semibold text-slate-800">{appointment.patient.name}</p>
             <p className="truncate text-slate-600">

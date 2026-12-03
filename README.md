@@ -31,6 +31,7 @@ projeto/
 | **Agenda** | Dia e semana, filtro por profissional, valor do atendimento, situação (agendado, confirmado, atendido, cancelado, faltou) e bloqueio de conflito |
 | **Prontuário** | Registros por paciente, vinculados ou não a um atendimento, **criptografados (AES-256-GCM)**, imutáveis e visíveis só para quem escreveu |
 | **Financeiro** | Recebimentos e despesas, cancelamento com histórico, **recibo com valor por extenso** (imprimir ou salvar em PDF), resumo do mês por forma de pagamento e por profissional, faltas, cancelamentos e taxa de comparecimento |
+| **Pagamento online** | Botão **Cobrar pelo WhatsApp** no atendimento: o paciente paga por **PIX ou cartão** (Mercado Pago), a receita e a taxa entram sozinhas no financeiro e o atendimento passa de *A receber* para *Pago*; repasse opcional da taxa ao paciente |
 | **Agendamento online** | Página pública `/agendar/<endereço>` em que o paciente escolhe profissional, dia e horário livre, com consentimento LGPD e proteção contra robôs |
 | **Horários** | Grade semanal de atendimento por profissional (base do agendamento online) |
 | **WhatsApp** | Botão com mensagem pronta (gratuito, envio manual) e **lembretes automáticos** pela API oficial da Meta (opcional, pago por mensagem) |
@@ -192,6 +193,14 @@ Atendimentos marcados como **videochamada** ganham uma sala do Meet exclusiva, c
 5. Cada profissional conecta a própria conta em **Minha conta → Videochamada pelo Google Meet**.
 
 O sistema não convida o paciente pelo Google: o evento leva só as iniciais, e o paciente pede para entrar na sala. Remarcar atualiza o horário do evento; cancelar, desmarcar a videochamada ou trocar o profissional apaga a sala.
+
+### Pagamento online (PIX e cartão pelo Mercado Pago)
+
+1. No [painel de desenvolvedor do Mercado Pago](https://www.mercadopago.com.br/developers/panel/app), crie uma aplicação (Pagamentos online, Checkout Pro).
+2. O administrador cola o **Access Token** em **Clínica → Pagamentos online**. O sistema confere a credencial no Mercado Pago e a guarda criptografada; ela nunca volta para a tela. Com a credencial de teste (`TEST-...`) dá para experimentar sem dinheiro de verdade.
+3. Opcional: em *Webhooks*, copie a **assinatura secreta** e cole no mesmo lugar, para o sistema conferir a assinatura de cada aviso.
+
+No atendimento com valor, **Cobrar pelo WhatsApp** gera o link `/pagar/<código>` e abre o WhatsApp com a mensagem pronta. O paciente escolhe PIX ou cartão e paga no Mercado Pago. O aviso de pagamento chega em `<PUBLIC_API_URL>/public/payments/mercadopago/<clínica>`, e o sistema **sempre consulta o pagamento na API do Mercado Pago** antes de dar baixa (um aviso falso não lança nada). Avisos repetidos não duplicam o lançamento. Com o repasse ligado, o valor de cada forma inclui a taxa (ex.: consulta de R$ 200,00 → R$ 202,00 no PIX e R$ 210,49 no cartão, com 0,99% e 4,98%). Estornos e contestações ainda não são tratados automaticamente.
 
 ## LGPD: o que o sistema faz e o que depende da clínica
 

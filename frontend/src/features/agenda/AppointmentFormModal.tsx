@@ -15,6 +15,7 @@ import { api, ApiError } from '@/lib/api';
 import { centsToInput, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, parseMoney, STATUS_LABEL, whatsappLink } from '@/lib/format';
 import { queryKeys, useTeam } from '@/lib/queries';
 import type { Appointment, AppointmentStatus } from '@/types';
+import { PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
 import { PatientPicker } from './PatientPicker';
 import { VideoCallActions } from './VideoCallActions';
 
@@ -151,6 +152,18 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
       if (result && 'created' in result) {
         toast.success(`${result.created.length} atendimentos marcados`, {
           description: result.skipped.length ? `Horários ocupados, não marcados: ${result.skipped.join('; ')}` : undefined,
+        });
+      } else if (!editing && result.priceCents) {
+        // Já oferece a cobrança: um clique envia o link de pagamento pelo WhatsApp.
+        toast.success('Agendamento criado', {
+          duration: 10_000,
+          action: {
+            label: 'Cobrar pelo WhatsApp',
+            onClick: () =>
+              void sendPaymentLink(result)
+                .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll }))
+                .catch((error: unknown) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível gerar a cobrança')),
+          },
         });
       } else {
         toast.success(editing ? 'Agendamento atualizado' : 'Agendamento criado');
@@ -327,6 +340,11 @@ function AppointmentShortcuts({ appointment, onNavigate }: { appointment: Appoin
       )}
       {appointment.reminderSentAt && <span className="self-center text-xs text-slate-500">Lembrete automático enviado</span>}
       {appointment.source === 'ONLINE' && <span className="self-center text-xs text-slate-500">Marcado pela internet</span>}
+      {appointment.priceCents ? (
+        <div className="w-full border-t border-slate-200 pt-3">
+          <PaymentActions appointment={appointment} />
+        </div>
+      ) : null}
       {appointment.videoCall && (
         <div className="w-full border-t border-slate-200 pt-3">
           <VideoCallActions appointment={appointment} />

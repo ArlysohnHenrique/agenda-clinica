@@ -17,3 +17,11 @@ export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionC
   const request = ctx.switchToHttp().getRequest<Request & { user: AuthUser }>();
   return request.user;
 });
+
+export const SKIP_CSRF_KEY = 'skipCsrf';
+
+/**
+ * Dispensa o cabeçalho anti-CSRF. Só para avisos de servidor para servidor (webhook),
+ * que não usam cookie de login e são conferidos de outra forma.
+ */
+export const SkipCsrf = () => SetMetadata(SKIP_CSRF_KEY, true);

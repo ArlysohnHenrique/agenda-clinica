@@ -64,6 +64,8 @@ export interface Appointment {
   reminderSentAt: string | null;
   patient: { id: string; name: string; phone: string | null };
   professional: { id: string; name: string; color: string };
+  /** Recebimento ativo ligado ao atendimento: com algum item, está pago. */
+  financialEntries: { id: string }[];
 }
 
 /** Situação da conexão do usuário logado com o Google. */
@@ -158,4 +160,36 @@ export interface ProfessionalProfile {
   /** Data URL da imagem, pronta para <img src>. */
   logo: string | null;
   signature: string | null;
+}
+
+/** Cobrança por link (Mercado Pago). O Access Token nunca volta do servidor. */
+export interface PaymentSettings {
+  configured: boolean;
+  accountName: string | null;
+  /** Credencial de teste (TEST-...): pagamentos de mentira, para experimentar. */
+  testMode: boolean;
+  webhookSecretSet: boolean;
+  /** Repassa a taxa ao paciente (o valor do PIX e do cartão fica um pouco maior). */
+  passFees: boolean;
+  pixFeePercent: number;
+  cardFeePercent: number;
+}
+
+export interface PaymentLink {
+  url: string;
+  baseCents: number;
+  pixCents: number;
+  cardCents: number;
+}
+
+export interface PublicPayment {
+  clinicName: string;
+  professionalName: string;
+  patientFirstName: string;
+  startsAt: string;
+  timezone: string;
+  status: 'PENDING' | 'PAID' | 'CANCELED' | 'EXPIRED';
+  pixCents: number;
+  cardCents: number;
+  passFees: boolean;
 }

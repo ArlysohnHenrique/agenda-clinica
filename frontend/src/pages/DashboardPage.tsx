@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { AppointmentFormModal, type AppointmentModalState } from '@/features/agenda/AppointmentFormModal';
 import { VideoCallActions } from '@/features/agenda/VideoCallActions';
 import { formatPhone, STATUS_LABEL, STATUS_STYLE } from '@/lib/format';
+import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { useAppointments, usePatients } from '@/lib/queries';
 
 function greeting(): string {
@@ -83,6 +84,7 @@ export function DashboardPage() {
                         {appointment.professional.name} · {formatPhone(appointment.patient.phone)}
                       </span>
                     </span>
+                    <PaymentBadge appointment={appointment} />
                     <Badge className={STATUS_STYLE[appointment.status]}>{STATUS_LABEL[appointment.status]}</Badge>
                   </button>
                 </li>

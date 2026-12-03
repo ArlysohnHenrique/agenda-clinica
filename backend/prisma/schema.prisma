@@ -54,44 +54,53 @@ model Clinic {
   slug                 String?  @unique @db.VarChar(60)
   onlineBookingEnabled Boolean  @default(false)
   remindersEnabled     Boolean  @default(false)
+  // Pagamentos online (Mercado Pago). Token e segredo criptografados (AES-256-GCM).
+  mpAccessTokenEnc     String?
+  mpWebhookSecretEnc   String?
+  mpAccountName        String?  @db.VarChar(120)
+  // Repassa a taxa do intermediador ao paciente (o valor é calculado para a clínica receber o preço cheio)
+  paymentsPassFees     Boolean  @default(true)
+  pixFeeBps            Int      @default(99) // 0,99%
+  cardFeeBps           Int      @default(498) // 4,98%
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  users           User[]
-  patients        Patient[]
-  appointments    Appointment[]
-  auditLogs       AuditLog[]
-  clinicalRecords ClinicalRecord[]
+  users            User[]
+  patients         Patient[]
+  appointments     Appointment[]
+  auditLogs        AuditLog[]
+  clinicalRecords  ClinicalRecord[]
   financialEntries FinancialEntry[]
+  payments         Payment[]
 }
 
 model User {
-  id           String    @id @default(uuid()) @db.Uuid
-  clinicId     String    @db.Uuid
-  name         String    @db.VarChar(120)
-  email        String    @unique @db.VarChar(254)
-  passwordHash String
-  role         Role
-  specialty    String?   @db.VarChar(120)
+  id                        String    @id @default(uuid()) @db.Uuid
+  clinicId                  String    @db.Uuid
+  name                      String    @db.VarChar(120)
+  email                     String    @unique @db.VarChar(254)
+  passwordHash              String
+  role                      Role
+  specialty                 String?   @db.VarChar(120)
   // Cor usada na agenda para diferenciar profissionais
-  color        String    @default("#4f46e5") @db.VarChar(7)
-  active       Boolean   @default(true)
+  color                     String    @default("#4f46e5") @db.VarChar(7)
+  active                    Boolean   @default(true)
   // Dados profissionais impressos nos documentos (receituário, atestado, laudo, recibo)
-  docName       String?   @db.VarChar(120)
+  docName                   String?   @db.VarChar(120)
   // Especialidades e áreas de atuação (ex.: TCC, Ansiedade), impressas nos documentos
-  specialties   String[]  @default([])
-  councilType   String?   @db.VarChar(20)
-  councilNumber String?   @db.VarChar(30)
-  councilState  String?   @db.VarChar(2)
-  rqe           String?   @db.VarChar(30)
-  docPhone      String?   @db.VarChar(20)
-  docAddress    String?   @db.VarChar(255)
-  docCity       String?   @db.VarChar(80)
+  specialties               String[]  @default([])
+  councilType               String?   @db.VarChar(20)
+  councilNumber             String?   @db.VarChar(30)
+  councilState              String?   @db.VarChar(2)
+  rqe                       String?   @db.VarChar(30)
+  docPhone                  String?   @db.VarChar(20)
+  docAddress                String?   @db.VarChar(255)
+  docCity                   String?   @db.VarChar(80)
   // Imagens dos documentos (PNG/JPEG/WebP, já reduzidas no navegador). Ficam no banco: a hospedagem não tem disco permanente.
-  logoData      Bytes?
-  logoMime      String?   @db.VarChar(20)
-  signatureData Bytes?
-  signatureMime String?   @db.VarChar(20)
+  logoData                  Bytes?
+  logoMime                  String?   @db.VarChar(20)
+  signatureData             Bytes?
+  signatureMime             String?   @db.VarChar(20)
   // Conexão com o Google (criar a sala do Meet de cada atendimento por videochamada).
   // O refresh token fica criptografado (AES-256-GCM); o estado do OAuth guarda só o hash.
   googleRefreshTokenEnc     String?
@@ -100,20 +109,20 @@ model User {
   googleOAuthStateHash      String?   @unique @db.VarChar(64)
   googleOAuthStateExpiresAt DateTime?
   // Proteção contra força bruta por conta
-  failedLogins Int       @default(0)
-  lockedUntil  DateTime?
+  failedLogins              Int       @default(0)
+  lockedUntil               DateTime?
   // Hash do token do link de calendário (Google Agenda etc.). O token em si nunca é guardado.
-  calendarTokenHash String? @unique @db.VarChar(64)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  calendarTokenHash         String?   @unique @db.VarChar(64)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
-  clinic           Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  sessions         Session[]
-  appointments     Appointment[]    @relation("ProfessionalAppointments")
-  auditLogs        AuditLog[]
-  availability     Availability[]
-  clinicalRecords  ClinicalRecord[]
-  entriesCreated   FinancialEntry[] @relation("EntryCreatedBy")
+  clinic                Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  sessions              Session[]
+  appointments          Appointment[]    @relation("ProfessionalAppointments")
+  auditLogs             AuditLog[]
+  availability          Availability[]
+  clinicalRecords       ClinicalRecord[]
+  entriesCreated        FinancialEntry[] @relation("EntryCreatedBy")
   entriesAsProfessional FinancialEntry[] @relation("EntryProfessional")
 
   @@index([clinicId])
@@ -126,7 +135,7 @@ model Availability {
   weekday     Int // 0 = domingo ... 6 = sábado
   startMinute Int // minutos desde 00:00 no fuso da clínica (ex.: 8h = 480)
   endMinute   Int
-  slotMinutes Int @default(50)
+  slotMinutes Int    @default(50)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -135,17 +144,17 @@ model Availability {
 
 // Sessão de login (refresh token). Guardamos apenas o hash do token.
 model Session {
-  id         String    @id @default(uuid()) @db.Uuid
-  userId     String    @db.Uuid
-  tokenHash  String    @unique
-  expiresAt  DateTime
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
   // Substituída por uma sessão nova na renovação do token
-  rotatedAt  DateTime?
+  rotatedAt DateTime?
   // Encerrada de vez (logout, troca de senha, usuário desativado, suspeita de roubo)
-  revokedAt  DateTime?
-  userAgent  String?   @db.VarChar(255)
-  ip         String?   @db.VarChar(64)
-  createdAt  DateTime  @default(now())
+  revokedAt DateTime?
+  userAgent String?   @db.VarChar(255)
+  ip        String?   @db.VarChar(64)
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -209,6 +218,7 @@ model Appointment {
   professional     User             @relation("ProfessionalAppointments", fields: [professionalId], references: [id], onDelete: Restrict)
   clinicalRecords  ClinicalRecord[]
   financialEntries FinancialEntry[]
+  payments         Payment[]
 
   @@index([clinicId, startsAt])
   @@index([professionalId, startsAt])
@@ -265,17 +275,51 @@ model FinancialEntry {
 
 // Trilha de auditoria (quem fez o quê e quando) — importante para a LGPD.
 model AuditLog {
-  id         String   @id @default(uuid()) @db.Uuid
-  clinicId   String   @db.Uuid
-  userId     String?  @db.Uuid
-  action     String   @db.VarChar(60)
-  entity     String   @db.VarChar(60)
-  entityId   String?  @db.VarChar(64)
-  ip         String?  @db.VarChar(64)
-  createdAt  DateTime @default(now())
+  id        String   @id @default(uuid()) @db.Uuid
+  clinicId  String   @db.Uuid
+  userId    String?  @db.Uuid
+  action    String   @db.VarChar(60)
+  entity    String   @db.VarChar(60)
+  entityId  String?  @db.VarChar(64)
+  ip        String?  @db.VarChar(64)
+  createdAt DateTime @default(now())
 
   clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([clinicId, createdAt])
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  CANCELED
+}
+
+/**
+ * Cobrança de um atendimento por link (página /pagar/<token>), paga no Mercado Pago.
+ */
+model Payment {
+  id            String         @id @default(uuid()) @db.Uuid
+  clinicId      String         @db.Uuid
+  appointmentId String         @db.Uuid
+  // Endereço público da página de pagamento (aleatório, 32 bytes)
+  token         String         @unique @db.VarChar(64)
+  baseCents     Int
+  pixCents      Int
+  cardCents     Int
+  status        PaymentStatus  @default(PENDING)
+  method        PaymentMethod?
+  paidCents     Int?
+  feeCents      Int?
+  mpPaymentId   String?        @unique @db.VarChar(40)
+  paidAt        DateTime?
+  expiresAt     DateTime
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  clinic      Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId])
 }

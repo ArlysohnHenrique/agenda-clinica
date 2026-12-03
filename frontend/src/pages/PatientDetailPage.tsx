@@ -13,6 +13,7 @@ import { PatientFormModal } from '@/features/patients/PatientFormModal';
 import { PrivacyPanel } from '@/features/patients/PrivacyPanel';
 import { RecordsPanel } from '@/features/records/RecordsPanel';
 import { formatCpf, formatDateOnly, formatMoney, formatPhone, STATUS_LABEL, STATUS_STYLE, whatsappLink } from '@/lib/format';
+import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { useEntries, usePatient, usePatientAppointments } from '@/lib/queries';
 import type { Role } from '@/types';
 
@@ -149,6 +150,7 @@ function AppointmentsTab({ patientId }: { patientId: string }) {
             {a.professional.name}
             {a.priceCents !== null && ` · ${formatMoney(a.priceCents)}`}
           </span>
+          <PaymentBadge appointment={a} />
           <Badge className={STATUS_STYLE[a.status]}>{STATUS_LABEL[a.status]}</Badge>
         </li>
       ))}

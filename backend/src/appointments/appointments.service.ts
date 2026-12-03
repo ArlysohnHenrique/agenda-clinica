@@ -52,6 +52,8 @@ const appointmentSelect = {
   reminderSentAt: true,
   patient: { select: { id: true, name: true, phone: true } },
   professional: { select: { id: true, name: true, color: true } },
+  // Recebimento ativo ligado ao atendimento: se existir, está "Pago"; senão, "A receber".
+  financialEntries: { where: { type: 'INCOME', canceledAt: null }, select: { id: true }, take: 1 },
 } satisfies Prisma.AppointmentSelect;
 
 export type AppointmentView = Prisma.AppointmentGetPayload<{ select: typeof appointmentSelect }>;

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select } from '@/components/ui/Field';
 import { Badge, Card, PageHeader } from '@/components/ui/misc';
 import { AvailabilityEditor } from '@/features/availability/AvailabilityEditor';
+import { PaymentSettingsCard } from '@/features/payments/PaymentSettingsCard';
 import { api, ApiError } from '@/lib/api';
 import { queryKeys, useClinic, useTeam } from '@/lib/queries';
 import type { ClinicSettings } from '@/types';
@@ -45,7 +46,7 @@ export function ClinicSettingsPage() {
 
   return (
     <>
-      <PageHeader title="Clínica" description="Dados, agendamento online, lembretes e horários de atendimento." />
+      <PageHeader title="Clínica" description="Dados, agendamento online, lembretes, pagamentos e horários de atendimento." />
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Dados da clínica">
           <form
@@ -123,6 +124,8 @@ export function ClinicSettingsPage() {
             </p>
           )}
         </Section>
+
+        <PaymentSettingsCard />
 
         <Section title="Horários de atendimento">
           <p className="mb-4 text-sm text-slate-500">Definem os horários oferecidos no agendamento online.</p>

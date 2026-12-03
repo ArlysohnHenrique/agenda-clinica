@@ -259,7 +259,7 @@ function BookingForm({
   );
 }
 
-function Shell({ title, subtitle, children }: { title?: string; subtitle?: string; children: ReactNode }) {
+export function Shell({ title, subtitle, children }: { title?: string; subtitle?: string; children: ReactNode }) {
   return (
     <div className="min-h-screen bg-gradient-to-b from-brand-50 to-slate-50 px-4 py-10">
       <div className="mx-auto max-w-lg">

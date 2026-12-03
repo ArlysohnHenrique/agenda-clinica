@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import type {
+  PaymentSettings,
   Appointment,
   AvailabilityItem,
   ClinicalRecord,
@@ -30,6 +31,7 @@ export const queryKeys = {
   availability: (userId: string) => ['availability', userId] as const,
   googleStatus: ['google', 'status'] as const,
   profile: (userId: string) => ['profile', userId] as const,
+  paymentSettings: ['clinic', 'payments'] as const,
 };
 
 /** Dados profissionais de quem assina os documentos. */
@@ -110,6 +112,10 @@ export function useSummary(month: string, enabled = true) {
     placeholderData: keepPreviousData,
     enabled,
   });
+}
+
+export function usePaymentSettings(enabled = true) {
+  return useQuery({ queryKey: queryKeys.paymentSettings, queryFn: () => api.get<PaymentSettings>('/clinic/payments'), enabled });
 }
 
 export function useClinic() {
