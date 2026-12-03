@@ -236,3 +236,7 @@ Em produção, configure no painel da hospedagem todas as variáveis do `.env.ex
 3. **Emissão de nota fiscal de serviço** (depende da prefeitura e de um provedor de NFS-e).
 4. **Assinatura digital** do prontuário com certificado ICP-Brasil.
 5. **Autenticação em dois fatores** para administradores.
+
+## Licença
+
+Código publicado **apenas para portfólio e avaliação**. Todos os direitos reservados: não é permitido usar, copiar, modificar ou distribuir este projeto sem autorização por escrito do autor. Veja o arquivo [LICENSE](LICENSE).

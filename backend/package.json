@@ -1,6 +1,7 @@
 {
   "name": "clinica-api",
   "version": "0.1.0",
+  "license": "UNLICENSED",
   "private": true,
   "description": "API do sistema de gestão de consultórios",
   "scripts": {
