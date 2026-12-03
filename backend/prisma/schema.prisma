@@ -46,24 +46,31 @@ enum PaymentMethod {
 }
 
 model Clinic {
-  id                   String   @id @default(uuid()) @db.Uuid
-  name                 String   @db.VarChar(120)
+  id                    String    @id @default(uuid()) @db.Uuid
+  name                  String    @db.VarChar(120)
   // Fuso usado para horários de atendimento e agendamento online
-  timezone             String   @default("America/Sao_Paulo") @db.VarChar(64)
+  timezone              String    @default("America/Sao_Paulo") @db.VarChar(64)
   // Endereço da página pública de agendamento: /agendar/<slug>
-  slug                 String?  @unique @db.VarChar(60)
-  onlineBookingEnabled Boolean  @default(false)
-  remindersEnabled     Boolean  @default(false)
+  slug                  String?   @unique @db.VarChar(60)
+  onlineBookingEnabled  Boolean   @default(false)
+  remindersEnabled      Boolean   @default(false)
   // Pagamentos online (Mercado Pago). Token e segredo criptografados (AES-256-GCM).
-  mpAccessTokenEnc     String?
-  mpWebhookSecretEnc   String?
-  mpAccountName        String?  @db.VarChar(120)
+  mpAccessTokenEnc      String?
+  mpWebhookSecretEnc    String?
+  mpAccountName         String?   @db.VarChar(120)
+  // Conectado pelo botão (OAuth): renovação automática antes de vencer (180 dias)
+  mpRefreshTokenEnc     String?
+  mpTokenExpiresAt      DateTime?
+  // Conexão em andamento: hash do "state" (uso único, 10 minutos) e quem clicou
+  mpOAuthStateHash      String?   @unique @db.VarChar(64)
+  mpOAuthStateExpiresAt DateTime?
+  mpOAuthStateUserId    String?   @db.Uuid
   // Repassa a taxa do intermediador ao paciente (o valor é calculado para a clínica receber o preço cheio)
-  paymentsPassFees     Boolean  @default(true)
-  pixFeeBps            Int      @default(99) // 0,99%
-  cardFeeBps           Int      @default(498) // 4,98%
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  paymentsPassFees      Boolean   @default(true)
+  pixFeeBps             Int       @default(99) // 0,99%
+  cardFeeBps            Int       @default(498) // 4,98%
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   users            User[]
   patients         Patient[]

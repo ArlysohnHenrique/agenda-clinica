@@ -136,7 +136,7 @@ describe('cobrança por link com Mercado Pago (e2e, Mercado Pago simulado)', () 
 
   it('conecta a conta: o token nunca volta para a tela e fica criptografado no banco', async () => {
     const res = await admin.patch('/api/clinic/payments').set(H).send({ accessToken: MP_TOKEN, webhookSecret: WEBHOOK_SECRET }).expect(200);
-    expect(res.body).toEqual({ configured: true, accountName: 'CLINICATESTE', testMode: true, webhookSecretSet: true, passFees: true, pixFeePercent: 0.99, cardFeePercent: 4.98 });
+    expect(res.body).toEqual({ configured: true, oauthAvailable: false, connectedVia: 'manual', accountName: 'CLINICATESTE', testMode: true, webhookSecretSet: true, passFees: true, pixFeePercent: 0.99, cardFeePercent: 4.98 });
     expect(JSON.stringify(res.body)).not.toContain(MP_TOKEN);
 
     const clinic = await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId } });

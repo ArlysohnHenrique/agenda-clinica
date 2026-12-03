@@ -114,6 +114,78 @@ export function isValidSignature(secret: string, signatureHeader: string, reques
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+// ---------- OAuth (botão "Conectar com Mercado Pago") ----------
+
+export interface MpOAuthConfig {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+}
+
+export interface MpOAuthTokens {
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: Date;
+  userId: number | null;
+}
+
+/** Página de autorização do Mercado Pago, onde o dono da conta faz login e autoriza o sistema. */
+export function buildAuthUrl(oauth: MpOAuthConfig, state: string): string {
+  const params = new URLSearchParams({
+    client_id: oauth.clientId,
+    response_type: 'code',
+    platform_id: 'mp',
+    state,
+    redirect_uri: oauth.redirectUri,
+  });
+  return `https://auth.mercadopago.com/authorization?${params.toString()}`;
+}
+
+async function oauthToken(fetchFn: FetchFn, body: Record<string, string>): Promise<MpOAuthTokens> {
+  let res: Response;
+  try {
+    res = await fetchFn(`${API}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new MercadoPagoError('Não foi possível falar com o Mercado Pago. Tente de novo em instantes.', 503);
+  }
+  if (!res.ok) throw new MercadoPagoError(`O Mercado Pago recusou a autorização (${res.status}).`, res.status);
+  const data = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number; user_id?: number };
+  if (!data.access_token) throw new MercadoPagoError('O Mercado Pago não devolveu a credencial.', 502);
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token ?? null,
+    // Padrão do Mercado Pago: 180 dias.
+    expiresAt: new Date(Date.now() + (data.expires_in ?? 15_552_000) * 1000),
+    userId: data.user_id ?? null,
+  };
+}
+
+/** Troca o código do retorno da autorização pela credencial da conta. */
+export function exchangeCode(fetchFn: FetchFn, oauth: MpOAuthConfig, code: string): Promise<MpOAuthTokens> {
+  return oauthToken(fetchFn, {
+    client_id: oauth.clientId,
+    client_secret: oauth.clientSecret,
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: oauth.redirectUri,
+  });
+}
+
+/** Renova a credencial antes de vencer. O Mercado Pago devolve também um refresh_token novo. */
+export function refreshTokens(fetchFn: FetchFn, oauth: MpOAuthConfig, refreshToken: string): Promise<MpOAuthTokens> {
+  return oauthToken(fetchFn, {
+    client_id: oauth.clientId,
+    client_secret: oauth.clientSecret,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+  });
+}
+
 /** Valor cobrado para a clínica receber `baseCents` depois da taxa (repasse). */
 export function grossUp(baseCents: number, feeBps: number): number {
   if (feeBps <= 0) return baseCents;

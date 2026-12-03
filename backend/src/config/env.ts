@@ -43,6 +43,13 @@ const envSchema = z.object({
   // Endereço de retorno do login Google. Padrão: PUBLIC_API_URL + /google/callback
   GOOGLE_REDIRECT_URI: optionalString,
 
+  // Mercado Pago: aplicação do sistema para o botão "Conectar com Mercado Pago" (OAuth).
+  // Sem CLIENT_ID e CLIENT_SECRET, a clínica só conecta colando o Access Token.
+  MERCADOPAGO_CLIENT_ID: optionalString,
+  MERCADOPAGO_CLIENT_SECRET: optionalString,
+  // Endereço de retorno da autorização. Padrão: PUBLIC_API_URL + /mercadopago/callback
+  MERCADOPAGO_REDIRECT_URI: optionalString,
+
   // Pasta com o build do frontend. Definida só na hospedagem em serviço único (Dockerfile da raiz).
   STATIC_DIR: optionalString,
 
@@ -79,6 +86,12 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (env.GOOGLE_REDIRECT_URI && !/^https?:\/\//.test(env.GOOGLE_REDIRECT_URI)) {
     throw new Error('GOOGLE_REDIRECT_URI precisa ser um endereço completo (https://...)');
+  }
+  if (!!env.MERCADOPAGO_CLIENT_ID !== !!env.MERCADOPAGO_CLIENT_SECRET) {
+    throw new Error('Defina MERCADOPAGO_CLIENT_ID e MERCADOPAGO_CLIENT_SECRET juntos (ou nenhum dos dois)');
+  }
+  if (env.MERCADOPAGO_REDIRECT_URI && !/^https?:\/\//.test(env.MERCADOPAGO_REDIRECT_URI)) {
+    throw new Error('MERCADOPAGO_REDIRECT_URI precisa ser um endereço completo (https://...)');
   }
   return env;
 }

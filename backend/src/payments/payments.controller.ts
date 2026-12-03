@@ -1,9 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, Roles, SkipCsrf } from '../common/decorators';
+import { Env } from '../config/env';
 import { CheckoutDto, UpdatePaymentSettingsDto } from './payments.dto';
 import { PaymentLinkView, PaymentSettingsView, PaymentsService, PublicPaymentView } from './payments.service';
 
@@ -35,6 +37,37 @@ export class PaymentsController {
   @Post('appointments/:id/payment-link')
   link(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<PaymentLinkView> {
     return this.payments.createLink(user, id);
+  }
+}
+
+/** Botão "Conectar com Mercado Pago" (OAuth), no mesmo modelo da conexão com o Google. */
+@Controller('mercadopago')
+export class MercadoPagoOAuthController {
+  constructor(
+    private readonly payments: PaymentsService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** Devolve o endereço de autorização do Mercado Pago; o frontend leva o administrador até lá. */
+  @Roles(Role.ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('connect')
+  async connect(@CurrentUser() user: AuthUser): Promise<{ url: string }> {
+    return { url: await this.payments.startConnect(user) };
+  }
+
+  /** Retorno da autorização: conclui a conexão e volta para Clínica com o resultado. */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('callback')
+  async callback(
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') error: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result = await this.payments.handleCallback({ code, state, error });
+    res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/clinica?mercadopago=${result}`);
   }
 }
 

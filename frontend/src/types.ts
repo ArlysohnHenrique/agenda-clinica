@@ -165,6 +165,10 @@ export interface ProfessionalProfile {
 /** Cobrança por link (Mercado Pago). O Access Token nunca volta do servidor. */
 export interface PaymentSettings {
   configured: boolean;
+  /** O servidor tem a aplicação do sistema: mostra o botão "Conectar com Mercado Pago". */
+  oauthAvailable: boolean;
+  /** Conectada pelo botão (renovação automática) ou colando o Access Token. */
+  connectedVia: 'oauth' | 'manual' | null;
   accountName: string | null;
   /** Credencial de teste (TEST-...): pagamentos de mentira, para experimentar. */
   testMode: boolean;

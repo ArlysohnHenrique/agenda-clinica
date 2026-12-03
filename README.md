@@ -196,9 +196,14 @@ O sistema não convida o paciente pelo Google: o evento leva só as iniciais, e 
 
 ### Pagamento online (PIX e cartão pelo Mercado Pago)
 
-1. No [painel de desenvolvedor do Mercado Pago](https://www.mercadopago.com.br/developers/panel/app), crie uma aplicação (Pagamentos online, Checkout Pro).
-2. O administrador cola o **Access Token** em **Clínica → Pagamentos online**. O sistema confere a credencial no Mercado Pago e a guarda criptografada; ela nunca volta para a tela. Com a credencial de teste (`TEST-...`) dá para experimentar sem dinheiro de verdade.
-3. Opcional: em *Webhooks*, copie a **assinatura secreta** e cole no mesmo lugar, para o sistema conferir a assinatura de cada aviso.
+**Com o botão "Conectar com Mercado Pago" (recomendado).** Quem hospeda o sistema faz isto uma vez:
+
+1. No [painel de desenvolvedor do Mercado Pago](https://www.mercadopago.com.br/developers/panel/app), crie uma aplicação do sistema (Pagamentos online, Checkout Pro) e cadastre a URL de redirecionamento `<PUBLIC_API_URL>/mercadopago/callback`.
+2. Preencha `MERCADOPAGO_CLIENT_ID` e `MERCADOPAGO_CLIENT_SECRET` no `.env` (ou nas variáveis do Railway), com o *Client ID* e o *Client Secret* dessa aplicação.
+
+Depois disso, o administrador de cada clínica clica em **Clínica → Pagamentos online → Conectar com Mercado Pago**, entra na conta da clínica e autoriza. As credenciais ficam criptografadas, e uma rotina diária as renova antes de vencerem (o Mercado Pago dá 180 dias por vez).
+
+**Colando o Access Token (alternativa, em "Avançado").** A clínica cria a própria aplicação no painel do Mercado Pago e cola o **Access Token** na mesma tela. Com a credencial de teste (`TEST-...`) dá para experimentar sem dinheiro de verdade. Opcional: em *Webhooks*, copie a **assinatura secreta** e cole junto, para o sistema conferir a assinatura de cada aviso.
 
 No atendimento com valor, **Cobrar pelo WhatsApp** gera o link `/pagar/<código>` e abre o WhatsApp com a mensagem pronta. O paciente escolhe PIX ou cartão e paga no Mercado Pago. O aviso de pagamento chega em `<PUBLIC_API_URL>/public/payments/mercadopago/<clínica>`, e o sistema **sempre consulta o pagamento na API do Mercado Pago** antes de dar baixa (um aviso falso não lança nada). Avisos repetidos não duplicam o lançamento. Com o repasse ligado, o valor de cada forma inclui a taxa (ex.: consulta de R$ 200,00 → R$ 202,00 no PIX e R$ 210,49 no cartão, com 0,99% e 4,98%). Estornos e contestações ainda não são tratados automaticamente.
 

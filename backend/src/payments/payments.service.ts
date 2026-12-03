@@ -1,21 +1,46 @@
 import { BadRequestException, ForbiddenException, GoneException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AppointmentStatus, PaymentMethod, Role } from '@prisma/client';
+import { Cron } from '@nestjs/schedule';
+import { AppointmentStatus, Clinic, PaymentMethod, Role } from '@prisma/client';
 import { hkdfSync } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
-import { decryptText, encryptText, randomToken } from '../common/crypto';
+import { decryptText, encryptText, randomToken, sha256Hex } from '../common/crypto';
 import { zonedParts } from '../common/timezone';
 import { Env } from '../config/env';
 import { DemoService } from '../demo/demo.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { createPreference, FetchFn, getAccount, getPayment, grossUp, isTestToken, isValidSignature, MercadoPagoError } from './mercadopago.client';
+import {
+  buildAuthUrl,
+  createPreference,
+  exchangeCode,
+  FetchFn,
+  getAccount,
+  getPayment,
+  grossUp,
+  isTestToken,
+  isValidSignature,
+  MercadoPagoError,
+  MpOAuthConfig,
+  MpOAuthTokens,
+  refreshTokens,
+} from './mercadopago.client';
 import { UpdatePaymentSettingsDto } from './payments.dto';
 
 const LINK_DAYS = 30;
+/** Tempo para concluir a autorização no Mercado Pago depois de clicar em "Conectar". */
+const STATE_TTL_MS = 10 * 60_000;
+/** A rotina diária renova a credencial quando faltam menos de 30 dias para vencer. */
+const RENEW_BEFORE_MS = 30 * 86_400_000;
+
+export type MpConnectResult = 'conectado' | 'cancelado' | 'erro';
 
 export interface PaymentSettingsView {
   configured: boolean;
+  /** O servidor tem a aplicação do sistema (botão "Conectar com Mercado Pago"). */
+  oauthAvailable: boolean;
+  /** Conectada pelo botão (renovação automática) ou colando o Access Token. */
+  connectedVia: 'oauth' | 'manual' | null;
   accountName: string | null;
   testMode: boolean;
   webhookSecretSet: boolean;
@@ -90,6 +115,8 @@ export class PaymentsService {
     const token = clinic.mpAccessTokenEnc ? decryptText(clinic.mpAccessTokenEnc, this.key) : null;
     return {
       configured: !!token,
+      oauthAvailable: !!this.oauthConfig,
+      connectedVia: token ? (clinic.mpRefreshTokenEnc ? 'oauth' : 'manual') : null,
       accountName: clinic.mpAccountName,
       testMode: token ? isTestToken(token) : false,
       webhookSecretSet: !!clinic.mpWebhookSecretEnc,
@@ -107,7 +134,7 @@ export class PaymentsService {
     if (dto.accessToken) {
       try {
         const me = await getAccount(this.fetchFn, dto.accessToken);
-        account = { mpAccessTokenEnc: encryptText(dto.accessToken, this.key), mpAccountName: (me.nickname ?? me.email ?? `Conta ${me.id}`).slice(0, 120) };
+        account = { mpAccessTokenEnc: encryptText(dto.accessToken, this.key), mpAccountName: accountName(me) };
       } catch (error) {
         if (error instanceof MercadoPagoError && error.status < 500) throw new BadRequestException('Access Token inválido: o Mercado Pago não reconheceu essa credencial.');
         throw new ServiceUnavailableException((error as Error).message);
@@ -117,6 +144,8 @@ export class PaymentsService {
       where: { id: actor.clinicId },
       data: {
         ...account,
+        // Token colado à mão substitui a conexão pelo botão (não há como renovar).
+        ...(account && { mpRefreshTokenEnc: null, mpTokenExpiresAt: null }),
         ...(dto.webhookSecret && { mpWebhookSecretEnc: encryptText(dto.webhookSecret, this.key) }),
         paymentsPassFees: dto.passFees,
         pixFeeBps: dto.pixFeePercent !== undefined ? Math.round(dto.pixFeePercent * 100) : undefined,
@@ -128,9 +157,125 @@ export class PaymentsService {
   }
 
   async disconnect(actor: AuthUser): Promise<PaymentSettingsView> {
-    await this.prisma.clinic.update({ where: { id: actor.clinicId }, data: { mpAccessTokenEnc: null, mpWebhookSecretEnc: null, mpAccountName: null } });
+    await this.prisma.clinic.update({ where: { id: actor.clinicId }, data: { mpAccessTokenEnc: null, mpWebhookSecretEnc: null, mpAccountName: null, mpRefreshTokenEnc: null, mpTokenExpiresAt: null } });
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'DISCONNECT_PAYMENTS', entity: 'Clinic', entityId: actor.clinicId });
     return this.getSettings(actor);
+  }
+
+  // ---------- conexão pelo botão (OAuth) ----------
+
+  get oauthConfig(): MpOAuthConfig | null {
+    const clientId = this.config.get('MERCADOPAGO_CLIENT_ID', { infer: true });
+    const clientSecret = this.config.get('MERCADOPAGO_CLIENT_SECRET', { infer: true });
+    if (!clientId || !clientSecret) return null;
+    const redirectUri =
+      this.config.get('MERCADOPAGO_REDIRECT_URI', { infer: true }) ?? `${this.config.get('PUBLIC_API_URL', { infer: true })}/mercadopago/callback`;
+    return { clientId, clientSecret, redirectUri };
+  }
+
+  /** Inicia a conexão: guarda o hash de um "state" aleatório e devolve o endereço de autorização do Mercado Pago. */
+  async startConnect(actor: AuthUser): Promise<string> {
+    const oauth = this.oauthConfig;
+    if (!oauth) throw new ServiceUnavailableException('A conexão pelo botão do Mercado Pago não está configurada no servidor.');
+    if (await this.demo.isDemoClinic(actor.clinicId)) {
+      throw new ForbiddenException('Na conta de demonstração não é possível conectar uma conta de pagamento.');
+    }
+    const state = randomToken(32);
+    await this.prisma.clinic.update({
+      where: { id: actor.clinicId },
+      data: { mpOAuthStateHash: sha256Hex(state), mpOAuthStateExpiresAt: new Date(Date.now() + STATE_TTL_MS), mpOAuthStateUserId: actor.id },
+    });
+    return buildAuthUrl(oauth, state);
+  }
+
+  /**
+   * Retorno da autorização. Chega como navegação vinda do Mercado Pago, sem os cookies de sessão (SameSite=Strict):
+   * quem identifica a clínica é o "state" (aleatório, de uso único e com validade de 10 minutos).
+   */
+  async handleCallback(query: { code?: string; state?: string; error?: string }): Promise<MpConnectResult> {
+    const oauth = this.oauthConfig;
+    if (!oauth || typeof query.state !== 'string' || query.state.length > 200) return 'erro';
+
+    const stateHash = sha256Hex(query.state);
+    const clinic = await this.prisma.clinic.findFirst({
+      where: { mpOAuthStateHash: stateHash, mpOAuthStateExpiresAt: { gt: new Date() } },
+      select: { id: true, mpOAuthStateUserId: true },
+    });
+    // Uso único: o state é apagado antes de qualquer outra coisa.
+    const { count } = await this.prisma.clinic.updateMany({
+      where: { mpOAuthStateHash: stateHash },
+      data: { mpOAuthStateHash: null, mpOAuthStateExpiresAt: null, mpOAuthStateUserId: null },
+    });
+    if (!clinic || count === 0) return 'erro';
+    if (query.error || typeof query.code !== 'string' || query.code.length > 500) return query.error === 'access_denied' ? 'cancelado' : 'erro';
+
+    try {
+      const tokens = await exchangeCode(this.fetchFn, oauth, query.code);
+      const me = await getAccount(this.fetchFn, tokens.accessToken);
+      await this.prisma.clinic.update({
+        where: { id: clinic.id },
+        data: {
+          ...this.tokenData(tokens),
+          mpAccountName: accountName(me),
+          // A assinatura dos avisos era da aplicação própria da clínica; com o botão ela não se aplica.
+          mpWebhookSecretEnc: null,
+        },
+      });
+      await this.audit.log({ clinicId: clinic.id, userId: clinic.mpOAuthStateUserId, action: 'CONNECT_PAYMENTS', entity: 'Clinic', entityId: clinic.id });
+      return 'conectado';
+    } catch (error) {
+      this.logger.warn(`Falha ao concluir a conexão com o Mercado Pago: ${(error as Error).message}`);
+      return 'erro';
+    }
+  }
+
+  /** Renova, todo dia de madrugada, as credenciais que vencem nos próximos 30 dias. */
+  @Cron('30 4 * * *', { timeZone: 'America/Sao_Paulo' })
+  async renewExpiringTokens(): Promise<void> {
+    if (!this.oauthConfig) return;
+    const clinics = await this.prisma.clinic.findMany({
+      where: { mpRefreshTokenEnc: { not: null }, mpTokenExpiresAt: { lt: new Date(Date.now() + RENEW_BEFORE_MS) } },
+    });
+    for (const clinic of clinics) {
+      try {
+        await this.renew(clinic);
+      } catch (error) {
+        this.logger.warn(`Não foi possível renovar a credencial do Mercado Pago da clínica ${clinic.id}: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  /** Credencial da clínica pronta para uso (renova na hora se já venceu ou vence hoje). */
+  private async accessTokenFor(clinic: Clinic): Promise<string | null> {
+    if (!clinic.mpAccessTokenEnc) return null;
+    if (clinic.mpRefreshTokenEnc && clinic.mpTokenExpiresAt && clinic.mpTokenExpiresAt.getTime() < Date.now() + 86_400_000 && this.oauthConfig) {
+      try {
+        return await this.renew(clinic);
+      } catch (error) {
+        this.logger.warn(`Falha ao renovar a credencial do Mercado Pago: ${(error as Error).message}`);
+      }
+    }
+    return decryptText(clinic.mpAccessTokenEnc, this.key);
+  }
+
+  private async renew(clinic: Clinic): Promise<string> {
+    const oauth = this.oauthConfig;
+    if (!oauth || !clinic.mpRefreshTokenEnc) throw new Error('sem credencial para renovar');
+    const tokens = await refreshTokens(this.fetchFn, oauth, decryptText(clinic.mpRefreshTokenEnc, this.key));
+    // Só grava se ninguém mudou a conexão no meio do caminho (desconectou ou conectou outra conta).
+    await this.prisma.clinic.updateMany({
+      where: { id: clinic.id, mpRefreshTokenEnc: clinic.mpRefreshTokenEnc },
+      data: this.tokenData({ ...tokens, refreshToken: tokens.refreshToken ?? decryptText(clinic.mpRefreshTokenEnc, this.key) }),
+    });
+    return tokens.accessToken;
+  }
+
+  private tokenData(tokens: MpOAuthTokens) {
+    return {
+      mpAccessTokenEnc: encryptText(tokens.accessToken, this.key),
+      mpRefreshTokenEnc: tokens.refreshToken ? encryptText(tokens.refreshToken, this.key) : null,
+      mpTokenExpiresAt: tokens.refreshToken ? tokens.expiresAt : null,
+    };
   }
 
   // ---------- link de cobrança do atendimento ----------
@@ -199,9 +344,9 @@ export class PaymentsService {
     const payment = await this.findByToken(token);
     if (payment.status === 'PAID') throw new BadRequestException('Este atendimento já está pago.');
     if (payment.status === 'CANCELED' || payment.expiresAt < new Date()) throw new GoneException('Este link de pagamento expirou. Peça um novo à clínica.');
-    if (!payment.clinic.mpAccessTokenEnc) throw new ServiceUnavailableException('A clínica não está recebendo pagamentos online no momento.');
+    const accessToken = await this.accessTokenFor(payment.clinic);
+    if (!accessToken) throw new ServiceUnavailableException('A clínica não está recebendo pagamentos online no momento.');
 
-    const accessToken = decryptText(payment.clinic.mpAccessTokenEnc, this.key);
     const publicApi = this.config.get('PUBLIC_API_URL', { infer: true });
     const frontend = this.config.get('FRONTEND_URL', { infer: true });
     const when = zonedParts(payment.appointment.startsAt, payment.clinic.timezone).ymd.split('-').reverse().join('/');
@@ -241,7 +386,9 @@ export class PaymentsService {
     }
 
     // Se a consulta falhar, o erro devolve 5xx e o Mercado Pago reenvia o aviso depois.
-    const mp = await getPayment(this.fetchFn, decryptText(clinic.mpAccessTokenEnc, this.key), input.dataId);
+    const accessToken = await this.accessTokenFor(clinic);
+    if (!accessToken) return;
+    const mp = await getPayment(this.fetchFn, accessToken, input.dataId);
     if (mp.status !== 'approved' || !mp.external_reference) return;
 
     const payment = await this.prisma.payment.findFirst({
@@ -316,4 +463,8 @@ export class PaymentsService {
     if (!payment) throw new NotFoundException('Link de pagamento não encontrado');
     return payment;
   }
+}
+
+function accountName(me: { id: number; nickname?: string; email?: string }): string {
+  return (me.nickname ?? me.email ?? `Conta ${me.id}`).slice(0, 120);
 }

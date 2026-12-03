@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { PaymentsController, PublicPaymentsController } from './payments.controller';
+import { MercadoPagoOAuthController, PaymentsController, PublicPaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
 
 @Module({
-  controllers: [PaymentsController, PublicPaymentsController],
+  controllers: [PaymentsController, PublicPaymentsController, MercadoPagoOAuthController],
   providers: [PaymentsService],
   exports: [PaymentsService],
 })
