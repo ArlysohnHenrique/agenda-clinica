@@ -4,6 +4,7 @@ import { AppointmentStatus, Role } from '@prisma/client';
 import { hkdfSync } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
+import { assertNotDemo } from '../common/demo';
 import { decryptText, encryptText, randomToken, sha256Hex } from '../common/crypto';
 import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
@@ -84,6 +85,9 @@ export class GoogleService {
   async startConnect(actor: AuthUser): Promise<string> {
     const oauth = this.requireConfig();
     if (actor.role === Role.RECEPTIONIST) throw new ForbiddenException('Só profissionais conectam a conta Google');
+    const { email } = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { email: true } });
+    // Na demo pública, a conta Google de um visitante ficaria disponível para os próximos.
+    assertNotDemo(this.config.get('DEMO_EMAILS', { infer: true }), email, 'conectar uma conta Google');
 
     const state = randomToken(32);
     const user = await this.prisma.user.update({

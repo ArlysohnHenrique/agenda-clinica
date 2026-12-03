@@ -46,6 +46,12 @@ const envSchema = z.object({
   // Pasta com o build do frontend. Definida só na hospedagem em serviço único (Dockerfile da raiz).
   STATIC_DIR: optionalString,
 
+  // Contas de demonstração públicas (e-mails separados por vírgula): não trocam a senha nem conectam o Google.
+  DEMO_EMAILS: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),
+
   // Retenção: por quantos dias manter a trilha de auditoria.
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(180).default(1825),
 });
