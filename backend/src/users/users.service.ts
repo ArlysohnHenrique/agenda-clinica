@@ -1,12 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { AuthUser } from '../common/auth-user';
-import { assertNotDemo } from '../common/demo';
-import { Env } from '../config/env';
+import { DemoService } from '../demo/demo.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ChangePasswordDto, CreateUserDto, UpdateUserDto } from './users.dto';
 
@@ -30,7 +28,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
-    private readonly config: ConfigService<Env, true>,
+    private readonly demo: DemoService,
   ) {}
 
   list(actor: AuthUser): Promise<UserView[]> {
@@ -74,7 +72,7 @@ export class UsersService {
 
   async changeOwnPassword(actor: AuthUser, dto: ChangePasswordDto): Promise<void> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { passwordHash: true, email: true } });
-    assertNotDemo(this.config.get('DEMO_EMAILS', { infer: true }), user.email, 'trocar a senha');
+    if (this.demo.isDemoEmail(user.email)) throw new ForbiddenException('Na conta de demonstração não é possível trocar a senha.');
     if (!(await verifyPassword(user.passwordHash, dto.currentPassword))) {
       throw new BadRequestException('Senha atual incorreta');
     }

@@ -4,7 +4,7 @@ import { AppointmentStatus, Role } from '@prisma/client';
 import { hkdfSync } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
-import { assertNotDemo } from '../common/demo';
+import { DemoService } from '../demo/demo.service';
 import { decryptText, encryptText, randomToken, sha256Hex } from '../common/crypto';
 import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
@@ -60,6 +60,7 @@ export class GoogleService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
+    private readonly demo: DemoService,
   ) {
     // Chave própria para os tokens do Google, derivada da chave do prontuário (HKDF).
     const recordsKeyBase64: string = config.get('RECORDS_ENCRYPTION_KEY', { infer: true });
@@ -85,9 +86,10 @@ export class GoogleService {
   async startConnect(actor: AuthUser): Promise<string> {
     const oauth = this.requireConfig();
     if (actor.role === Role.RECEPTIONIST) throw new ForbiddenException('Só profissionais conectam a conta Google');
-    const { email } = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { email: true } });
-    // Na demo pública, a conta Google de um visitante ficaria disponível para os próximos.
-    assertNotDemo(this.config.get('DEMO_EMAILS', { infer: true }), email, 'conectar uma conta Google');
+    // Na demo pública (qualquer usuário da clínica demo), o Google de um visitante ficaria disponível para os próximos.
+    if (await this.demo.isDemoClinic(actor.clinicId)) {
+      throw new ForbiddenException('Na conta de demonstração não é possível conectar uma conta Google.');
+    }
 
     const state = randomToken(32);
     const user = await this.prisma.user.update({

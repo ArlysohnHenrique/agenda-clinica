@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto, RegisterDto } from './auth.dto';
 import { getDummyHash, hashPassword, verifyPassword } from './password';
 import { isWithinRotationGrace } from './session-rotation';
+import { DemoService } from '../demo/demo.service';
 
 /**
  * Renovação concorrente (ex.: duas abas). Não é ataque: o navegador já recebeu
@@ -52,6 +53,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env, true>,
     private readonly audit: AuditService,
+    private readonly demo: DemoService,
   ) {}
 
   /** Cria uma nova clínica com o primeiro usuário (administrador). */
@@ -86,13 +88,16 @@ export class AuthService {
       await verifyPassword(await getDummyHash(), dto.password);
       throw invalid;
     }
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
+    // A conta demo tem o login divulgado: bloqueá-la por senha errada tiraria a demo do ar.
+    // Ela continua protegida pelo limite de tentativas por IP.
+    const isDemo = this.demo.isDemoEmail(user.email);
+    if (!isDemo && user.lockedUntil && user.lockedUntil > new Date()) {
       throw new UnauthorizedException('Conta bloqueada temporariamente por excesso de tentativas. Tente mais tarde.');
     }
 
     const passwordOk = await verifyPassword(user.passwordHash, dto.password);
     if (!passwordOk || !user.active) {
-      if (!passwordOk) await this.registerFailedLogin(user.id, user.failedLogins);
+      if (!passwordOk && !isDemo) await this.registerFailedLogin(user.id, user.failedLogins);
       await this.audit.log({ clinicId: user.clinicId, userId: user.id, action: 'LOGIN_FAILED', entity: 'User', entityId: user.id, ip: meta.ip });
       throw invalid;
     }

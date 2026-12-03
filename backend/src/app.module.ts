@@ -18,6 +18,7 @@ import { validateEnv } from './config/env';
 import { FinanceModule } from './finance/finance.module';
 import { GoogleModule } from './google/google.module';
 import { HealthController } from './health.controller';
+import { DemoModule } from './demo/demo.module';
 import { MaintenanceModule } from './maintenance/maintenance.module';
 import { PatientsModule } from './patients/patients.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -47,6 +48,7 @@ import { UsersModule } from './users/users.module';
     GoogleModule,
     RemindersModule,
     MaintenanceModule,
+    DemoModule,
   ],
   controllers: [HealthController],
   providers: [
