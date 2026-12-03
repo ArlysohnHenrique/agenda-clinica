@@ -2,8 +2,8 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from 
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser } from '../common/decorators';
-import { CreateAppointmentDto, ListAppointmentsQuery, UpdateAppointmentDto } from './appointments.dto';
-import { AppointmentsService, AppointmentView } from './appointments.service';
+import { CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, UpdateAppointmentDto } from './appointments.dto';
+import { AppointmentsService, AppointmentView, SeriesResult } from './appointments.service';
 
 @Controller('appointments')
 export class AppointmentsController {
@@ -25,6 +25,19 @@ export class AppointmentsController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateAppointmentDto): Promise<AppointmentView> {
     return this.appointments.create(user, dto);
+  }
+
+  /** Marcação com "Repetir" (semanal, quinzenal ou mensal). */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('series')
+  createSeries(@CurrentUser() user: AuthUser, @Body() dto: CreateAppointmentSeriesDto): Promise<SeriesResult> {
+    return this.appointments.createSeries(user, dto);
+  }
+
+  /** Cancela este atendimento e os próximos da mesma repetição. */
+  @Post(':id/cancel-following')
+  cancelFollowing(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<{ canceled: number }> {
+    return this.appointments.cancelFollowing(user, id);
   }
 
   @Patch(':id')

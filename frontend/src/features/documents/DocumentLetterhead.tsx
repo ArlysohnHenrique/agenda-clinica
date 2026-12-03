@@ -16,7 +16,11 @@ export function displayName(profile: Pick<ProfessionalProfile, 'docName' | 'name
 export function DocumentHeader({ profile, fallbackTitle }: { profile: ProfessionalProfile | undefined; fallbackTitle?: string }) {
   if (!profile) return fallbackTitle ? <h1 className="text-xl font-semibold text-slate-900">{fallbackTitle}</h1> : null;
   const council = councilLabel(profile);
-  const lines = [profile.specialty, [council, profile.rqe && `RQE ${profile.rqe}`].filter(Boolean).join(' · ')].filter(Boolean);
+  const lines = [
+    profile.specialty,
+    profile.specialties?.length ? profile.specialties.join(' · ') : null,
+    [council, profile.rqe && `RQE ${profile.rqe}`].filter(Boolean).join(' · '),
+  ].filter(Boolean);
   return (
     <div className="flex items-center gap-5">
       {profile.logo && <img src={profile.logo} alt="" className="max-h-20 max-w-40 object-contain" />}

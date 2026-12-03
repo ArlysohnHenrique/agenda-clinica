@@ -1,6 +1,15 @@
 import { Role } from '@prisma/client';
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { NormalizeEmail, OptionalText, PASSWORD_MESSAGE, PASSWORD_REGEX, Trim } from '../common/validation';
+
+/** Lista de especialidades: tira espaços, vazios e repetidas. */
+const Specialties = () =>
+  Transform(({ value }: { value: unknown }) => {
+    if (!Array.isArray(value)) return value;
+    const clean = value.map((v) => (typeof v === 'string' ? v.trim() : v)).filter((v) => v !== '');
+    return [...new Set(clean)];
+  });
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
@@ -25,6 +34,15 @@ export class CreateUserDto {
   @IsString()
   @MaxLength(120)
   specialty?: string | null;
+
+  /** Especialidades e áreas de atuação (até 10), impressas nos documentos. */
+  @IsOptional()
+  @Specialties()
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Informe no máximo 10 especialidades' })
+  @IsString({ each: true })
+  @MaxLength(60, { each: true, message: 'Cada especialidade pode ter até 60 caracteres' })
+  specialties?: string[];
 
   @IsOptional()
   @Matches(HEX_COLOR, { message: 'Cor inválida' })
@@ -52,6 +70,15 @@ export class UpdateUserDto {
   @IsString()
   @MaxLength(120)
   specialty?: string | null;
+
+  /** Especialidades e áreas de atuação (até 10), impressas nos documentos. */
+  @IsOptional()
+  @Specialties()
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Informe no máximo 10 especialidades' })
+  @IsString({ each: true })
+  @MaxLength(60, { each: true, message: 'Cada especialidade pode ter até 60 caracteres' })
+  specialties?: string[];
 
   @IsOptional()
   @Matches(HEX_COLOR, { message: 'Cor inválida' })
@@ -85,6 +112,15 @@ export class UpdateProfessionalProfileDto {
   @IsString()
   @MaxLength(120)
   specialty?: string | null;
+
+  /** Especialidades e áreas de atuação (até 10), impressas nos documentos. */
+  @IsOptional()
+  @Specialties()
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Informe no máximo 10 especialidades' })
+  @IsString({ each: true })
+  @MaxLength(60, { each: true, message: 'Cada especialidade pode ter até 60 caracteres' })
+  specialties?: string[];
 
   /** Sigla do conselho: CRM, CRP, CRO, CREFITO, CRN, CRFa... */
   @IsOptional()

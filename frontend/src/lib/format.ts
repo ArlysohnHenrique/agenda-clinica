@@ -135,3 +135,16 @@ function toWhatsAppNumber(phone: string): string | null {
   const digits = phone.replace(/\D/g, '');
   return /^55\d{10,11}$/.test(digits) ? digits : /^\d{10,11}$/.test(digits) ? `55${digits}` : null;
 }
+
+/** "TCC, Ansiedade; Casais" → ["TCC", "Ansiedade", "Casais"] (sem vazios nem repetidas). */
+export function parseSpecialties(text: string): string[] {
+  return [...new Set(text.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean))];
+}
+
+/** Valida a lista digitada de especialidades; devolve a mensagem de erro ou null. */
+export function specialtiesError(text: string): string | null {
+  const list = parseSpecialties(text);
+  if (list.length > 10) return 'Informe no máximo 10 especialidades';
+  if (list.some((s) => s.length > 60)) return 'Cada especialidade pode ter até 60 caracteres';
+  return null;
+}

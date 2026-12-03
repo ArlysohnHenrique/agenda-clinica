@@ -64,6 +64,14 @@ describe('perfil profissional dos documentos (e2e)', () => {
       .expect(200);
     expect(res.body).toMatchObject({ docName: 'Dra. Maria Silva', councilType: 'CRP', councilNumber: '06/123456', councilState: 'SP', rqe: null, logo: null });
 
+    const withSpecialties = await admin
+      .patch('/api/users/me/profile')
+      .set(H)
+      .send({ specialties: ['  TCC ', 'Ansiedade', '', 'TCC'] })
+      .expect(200);
+    expect(withSpecialties.body.specialties).toEqual(['TCC', 'Ansiedade']);
+    await admin.patch('/api/users/me/profile').set(H).send({ specialties: Array.from({ length: 11 }, (_, i) => `Área ${i}`) }).expect(400);
+
     await admin.patch('/api/users/me/profile').set(H).send({ councilState: 'XX' }).expect(400);
     await admin.patch('/api/users/me/profile').set(H).send({ councilNumber: '<script>' }).expect(400);
   });

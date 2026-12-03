@@ -15,6 +15,7 @@ const userSelect = {
   email: true,
   role: true,
   specialty: true,
+  specialties: true,
   color: true,
   active: true,
   createdAt: true,

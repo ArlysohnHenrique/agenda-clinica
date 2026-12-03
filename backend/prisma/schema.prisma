@@ -78,6 +78,8 @@ model User {
   active       Boolean   @default(true)
   // Dados profissionais impressos nos documentos (receituário, atestado, laudo, recibo)
   docName       String?   @db.VarChar(120)
+  // Especialidades e áreas de atuação (ex.: TCC, Ansiedade), impressas nos documentos
+  specialties   String[]  @default([])
   councilType   String?   @db.VarChar(20)
   councilNumber String?   @db.VarChar(30)
   councilState  String?   @db.VarChar(2)
@@ -189,6 +191,8 @@ model Appointment {
   source         AppointmentSource @default(STAFF)
   // Atendimento por videochamada (não confundir com source ONLINE, que é "marcado pela internet")
   videoCall      Boolean           @default(false)
+  // Atendimentos marcados juntos com "Repetir" compartilham o mesmo seriesId
+  seriesId       String?           @db.Uuid
   // Sala do Google Meet exclusiva deste atendimento e o evento correspondente no Google Agenda do profissional
   meetingUrl     String?           @db.VarChar(500)
   googleEventId  String?           @db.VarChar(255)
@@ -210,6 +214,7 @@ model Appointment {
   @@index([professionalId, startsAt])
   @@index([patientId])
   @@index([startsAt, reminderSentAt])
+  @@index([seriesId])
 }
 
 // Prontuário: cada registro é imutável (correções viram um novo registro).

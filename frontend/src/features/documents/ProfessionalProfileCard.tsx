@@ -8,6 +8,7 @@ import { Input, Select } from '@/components/ui/Field';
 import { Card } from '@/components/ui/misc';
 import { Spinner } from '@/components/ui/Spinner';
 import { api, ApiError } from '@/lib/api';
+import { parseSpecialties, specialtiesError } from '@/lib/format';
 import { queryKeys, useProfessionalProfile } from '@/lib/queries';
 import type { ProfessionalProfile } from '@/types';
 import { DocumentFooter, DocumentHeader, DocumentSignature } from './DocumentLetterhead';
@@ -16,12 +17,13 @@ import { resizeImage } from './image';
 const COUNCILS = ['CRM', 'CRP', 'CRO', 'CREFITO', 'CRN', 'CRFa', 'COREN', 'CRF', 'CREF', 'CRBM'];
 const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 
-type FormData = Record<'docName' | 'specialty' | 'councilType' | 'councilNumber' | 'councilState' | 'rqe' | 'docPhone' | 'docAddress' | 'docCity', string>;
+type FormData = Record<'docName' | 'specialty' | 'specialties' | 'councilType' | 'councilNumber' | 'councilState' | 'rqe' | 'docPhone' | 'docAddress' | 'docCity', string>;
 
 function toForm(p: ProfessionalProfile): FormData {
   return {
     docName: p.docName ?? '',
     specialty: p.specialty ?? '',
+    specialties: p.specialties.join(', '),
     councilType: p.councilType ?? '',
     councilNumber: p.councilNumber ?? '',
     councilState: p.councilState ?? '',
@@ -49,7 +51,7 @@ export function ProfessionalProfileCard({ userId }: { userId: string }) {
   };
 
   const save = useMutation({
-    mutationFn: (data: FormData) => api.patch<ProfessionalProfile>('/users/me/profile', data),
+    mutationFn: (data: FormData) => api.patch<ProfessionalProfile>('/users/me/profile', { ...data, specialties: parseSpecialties(data.specialties) }),
     onSuccess: (updated) => {
       setProfile(updated);
       toast.success('Dados profissionais salvos');
@@ -70,6 +72,7 @@ export function ProfessionalProfileCard({ userId }: { userId: string }) {
   const preview: ProfessionalProfile = {
     ...profile,
     ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v?.trim() ? v.trim() : null])),
+    specialties: parseSpecialties(values.specialties ?? ''),
   };
 
   return (
@@ -82,7 +85,14 @@ export function ProfessionalProfileCard({ userId }: { userId: string }) {
       <div className="mt-6 grid gap-8 xl:grid-cols-2">
         <form onSubmit={handleSubmit((data) => save.mutate(data))} className="space-y-4" noValidate>
           <Input label="Nome nos documentos" placeholder="Ex.: Dra. Maria Silva" hint={`Em branco, usa "${profile.name}"`} maxLength={120} {...register('docName')} />
-          <Input label="Especialidade / profissão" placeholder="Ex.: Psicóloga clínica" maxLength={120} {...register('specialty')} />
+          <Input label="Profissão / especialidade principal" placeholder="Ex.: Psicóloga clínica" maxLength={120} {...register('specialty')} />
+          <Input
+            label="Especialidades e áreas de atuação"
+            placeholder="Ex.: TCC, Ansiedade, Terapia de casal"
+            hint="Separe por vírgula (até 10). Aparecem no cabeçalho dos documentos."
+            error={formState.errors.specialties?.message}
+            {...register('specialties', { validate: (v) => specialtiesError(v) ?? true })}
+          />
           <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr_0.8fr]">
             <Input label="Conselho" placeholder="CRM, CRP..." list="councils" maxLength={20} {...register('councilType')} />
             <Input label="Número do registro" placeholder="Ex.: 06/123456" maxLength={30} {...register('councilNumber')} />

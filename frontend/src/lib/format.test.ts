@@ -60,3 +60,13 @@ describe('links do WhatsApp para videochamada', () => {
     expect(whatsappLinks('12345', 'oi', desktop)).toBeNull();
   });
 });
+
+describe('especialidades', () => {
+  it('separa por vírgula, ponto e vírgula ou linha, sem vazios nem repetidas', async () => {
+    const { parseSpecialties, specialtiesError } = await import('./format');
+    expect(parseSpecialties(' TCC, Ansiedade;  ;Casais\nTCC ')).toEqual(['TCC', 'Ansiedade', 'Casais']);
+    expect(specialtiesError('a,b')).toBeNull();
+    expect(specialtiesError(Array.from({ length: 11 }, (_, i) => `x${i}`).join(','))).toContain('10');
+    expect(specialtiesError('x'.repeat(61))).toContain('60');
+  });
+});

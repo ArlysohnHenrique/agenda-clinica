@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { addMinutes, differenceInMinutes, format } from 'date-fns';
+import { addMinutes, addMonths, addWeeks, differenceInMinutes, format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { FileText, MessageCircle } from 'lucide-react';
+import { FileText, MessageCircle, Repeat } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -21,6 +21,24 @@ import { VideoCallActions } from './VideoCallActions';
 const DURATIONS = [15, 20, 30, 40, 45, 50, 60, 90, 120];
 const STATUSES = Object.keys(STATUS_LABEL) as AppointmentStatus[];
 
+const FREQUENCIES = [
+  { value: 'WEEKLY', label: 'Toda semana' },
+  { value: 'BIWEEKLY', label: 'A cada 15 dias' },
+  { value: 'MONTHLY', label: 'Todo mês' },
+] as const;
+type Frequency = (typeof FREQUENCIES)[number]['value'];
+interface SeriesResult {
+  created: Appointment[];
+  skipped: string[];
+}
+const MAX_COUNT: Record<Frequency, number> = { WEEKLY: 52, BIWEEKLY: 52, MONTHLY: 24 };
+
+/** Data do último atendimento da série (só para mostrar antes de salvar). */
+function lastOccurrence(first: Date, frequency: Frequency, count: number): Date {
+  if (frequency === 'MONTHLY') return addMonths(first, count - 1);
+  return addWeeks(first, (count - 1) * (frequency === 'WEEKLY' ? 1 : 2));
+}
+
 const schema = z.object({
   patient: z
     .object({ id: z.string(), name: z.string() })
@@ -37,6 +55,14 @@ const schema = z.object({
     .refine((v) => !Number.isNaN(parseMoney(v)), 'Valor inválido (ex.: 150,00)')
     .refine((v) => (parseMoney(v) ?? 0) <= MAX_MONEY_CENTS, MAX_MONEY_MESSAGE),
   videoCall: z.boolean(),
+  repeat: z.boolean(),
+  frequency: z.enum(['WEEKLY', 'BIWEEKLY', 'MONTHLY']),
+  count: z.coerce.number({ message: 'Informe um número' }).int('Informe um número inteiro'),
+  skipConflicts: z.boolean(),
+}).superRefine((d, ctx) => {
+  if (!d.repeat) return;
+  const max = MAX_COUNT[d.frequency];
+  if (d.count < 2 || d.count > max) ctx.addIssue({ code: 'custom', path: ['count'], message: `De 2 a ${max} vezes` });
 });
 type FormInput = z.input<typeof schema>;
 type FormData = z.output<typeof schema>;
@@ -74,6 +100,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
     register,
     control,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<FormInput, unknown, FormData>({
     resolver: zodResolver(schema),
@@ -87,11 +114,16 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
       notes: editing?.notes ?? '',
       price: centsToInput(editing?.priceCents),
       videoCall: editing?.videoCall ?? false,
+      repeat: false,
+      frequency: 'WEEKLY',
+      count: 4,
+      skipConflicts: false,
     },
   });
+  const [repeat, frequency, count, date, time] = watch(['repeat', 'frequency', 'count', 'date', 'time']);
 
   const mutation = useMutation({
-    mutationFn: (data: FormData) => {
+    mutationFn: (data: FormData): Promise<Appointment | SeriesResult> => {
       const startsAt = new Date(`${data.date}T${data.time}`);
       const body = {
         patientId: data.patient!.id,
@@ -103,11 +135,26 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         videoCall: data.videoCall,
         ...(editing && { status: data.status }),
       };
-      return editing ? api.patch<Appointment>(`/appointments/${editing.id}`, body) : api.post<Appointment>('/appointments', body);
+      if (editing) return api.patch<Appointment>(`/appointments/${editing.id}`, body);
+      if (data.repeat) {
+        return api.post<SeriesResult>('/appointments/series', {
+          ...body,
+          frequency: data.frequency,
+          count: data.count,
+          skipConflicts: data.skipConflicts,
+        });
+      }
+      return api.post<Appointment>('/appointments', body);
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
-      toast.success(editing ? 'Agendamento atualizado' : 'Agendamento criado');
+      if (result && 'created' in result) {
+        toast.success(`${result.created.length} atendimentos marcados`, {
+          description: result.skipped.length ? `Horários ocupados, não marcados: ${result.skipped.join('; ')}` : undefined,
+        });
+      } else {
+        toast.success(editing ? 'Agendamento atualizado' : 'Agendamento criado');
+      }
       onDone();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Erro ao salvar'),
@@ -170,7 +217,39 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
 
       <Checkbox label="Atendimento por videochamada" hint="Permite enviar o link da sala ao paciente pelo WhatsApp." {...register('videoCall')} />
 
+      {!editing && (
+        <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+          <Checkbox label="Repetir" hint="Marca os próximos atendimentos no mesmo horário, de uma vez." {...register('repeat')} />
+          {repeat && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Select label="Frequência" {...register('frequency')}>
+                  {FREQUENCIES.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  label="Quantas vezes (total)"
+                  type="number"
+                  min={2}
+                  max={MAX_COUNT[frequency]}
+                  inputMode="numeric"
+                  error={errors.count?.message}
+                  {...register('count')}
+                />
+              </div>
+              <SeriesPreview date={date} time={time} frequency={frequency} count={Number(count)} />
+              <Checkbox label="Pular horários ocupados" hint="Sem isso, se alguma data já estiver ocupada, nada é marcado e as datas aparecem para você." {...register('skipConflicts')} />
+            </>
+          )}
+        </div>
+      )}
+
       <Textarea label="Observações" error={errors.notes?.message} {...register('notes')} />
+
+      {editing?.seriesId && <CancelFollowing appointment={editing} onDone={onDone} />}
 
       {editing && <AppointmentShortcuts appointment={editing} onNavigate={onDone} />}
 
@@ -183,6 +262,50 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         </Button>
       </div>
     </form>
+  );
+}
+
+function SeriesPreview({ date, time, frequency, count }: { date: string; time: string; frequency: Frequency; count: number }) {
+  const first = new Date(`${date}T${time}`);
+  if (Number.isNaN(first.getTime()) || !Number.isInteger(count) || count < 2 || count > MAX_COUNT[frequency]) return null;
+  return (
+    <p className="flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">
+      <Repeat className="size-4 shrink-0" />
+      {count} atendimentos, de {format(first, 'dd/MM/yyyy')} até {format(lastOccurrence(first, frequency, count), 'dd/MM/yyyy')}, às {time}.
+    </p>
+  );
+}
+
+/** Atendimento de uma repetição: cancela este e os próximos ainda marcados. */
+function CancelFollowing({ appointment, onDone }: { appointment: Appointment; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => api.post<{ canceled: number }>(`/appointments/${appointment.id}/cancel-following`),
+    onSuccess: ({ canceled }) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
+      toast.success(canceled === 1 ? '1 atendimento cancelado' : `${canceled} atendimentos cancelados`);
+      onDone();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível cancelar'),
+  });
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+      <span className="inline-flex items-center gap-1.5">
+        <Repeat className="size-4" /> Faz parte de uma repetição
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        loading={mutation.isPending}
+        className="hover:bg-rose-50"
+        onClick={() => {
+          if (window.confirm('Cancelar este atendimento e os próximos desta repetição? Os já realizados não mudam.')) mutation.mutate();
+        }}
+      >
+        <span className="text-rose-700">Cancelar esta e as próximas</span>
+      </Button>
+    </div>
   );
 }
 

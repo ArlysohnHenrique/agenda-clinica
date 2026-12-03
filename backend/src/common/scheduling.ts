@@ -6,8 +6,8 @@ export type Tx = Prisma.TransactionClient;
 /** Status que não ocupam o horário na agenda. */
 export const FREE_SLOT_STATUSES: AppointmentStatus[] = [AppointmentStatus.CANCELED, AppointmentStatus.NO_SHOW];
 
-/** Lança conflito se o profissional já tiver atendimento ativo que se sobreponha ao intervalo. */
-export async function assertNoOverlap(tx: Tx, professionalId: string, startsAt: Date, endsAt: Date, ignoreId?: string): Promise<void> {
+/** O profissional já tem atendimento ativo que se sobrepõe ao intervalo? */
+export async function hasOverlap(tx: Tx, professionalId: string, startsAt: Date, endsAt: Date, ignoreId?: string): Promise<boolean> {
   const conflict = await tx.appointment.findFirst({
     where: {
       professionalId,
@@ -18,7 +18,14 @@ export async function assertNoOverlap(tx: Tx, professionalId: string, startsAt: 
     },
     select: { id: true },
   });
-  if (conflict) throw new ConflictException('O profissional já tem um atendimento neste horário');
+  return conflict !== null;
+}
+
+/** Lança conflito se o profissional já tiver atendimento ativo que se sobreponha ao intervalo. */
+export async function assertNoOverlap(tx: Tx, professionalId: string, startsAt: Date, endsAt: Date, ignoreId?: string): Promise<void> {
+  if (await hasOverlap(tx, professionalId, startsAt, endsAt, ignoreId)) {
+    throw new ConflictException('O profissional já tem um atendimento neste horário');
+  }
 }
 
 /**

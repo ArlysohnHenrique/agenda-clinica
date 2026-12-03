@@ -1,14 +1,42 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AppointmentStatus, Prisma, Role } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
-import { assertNoOverlap, FREE_SLOT_STATUSES, serializable, Tx } from '../common/scheduling';
+import { assertNoOverlap, FREE_SLOT_STATUSES, hasOverlap, serializable, Tx } from '../common/scheduling';
+import { addDaysYmd, addMonthsYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { AppointmentSnapshot, GoogleService } from '../google/google.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateAppointmentDto, ListAppointmentsQuery, UpdateAppointmentDto } from './appointments.dto';
+import { CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, RepeatFrequency, UpdateAppointmentDto } from './appointments.dto';
 
 const MAX_RANGE_DAYS = 62;
 const MAX_DURATION_MINUTES = 12 * 60;
+const MAX_MONTHLY_REPEATS = 24;
+/** Atendimentos de uma série que "Cancelar esta e as próximas" alcança. */
+const OPEN_STATUSES: AppointmentStatus[] = [AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED];
+
+export interface SeriesResult {
+  created: AppointmentView[];
+  /** Horários pulados por já estarem ocupados (texto no fuso da clínica). */
+  skipped: string[];
+}
+
+/** Datas da série no fuso da clínica: o horário local se mantém (ex.: sempre às 14h). */
+export function seriesStarts(first: Date, frequency: RepeatFrequency, count: number, timeZone: string): Date[] {
+  const { ymd, minuteOfDay } = zonedParts(first, timeZone);
+  return Array.from({ length: count }, (_, i) => {
+    const day = frequency === 'MONTHLY' ? addMonthsYmd(ymd, i) : addDaysYmd(ymd, i * (frequency === 'WEEKLY' ? 7 : 14));
+    return zonedToUtc(day, minuteOfDay, timeZone);
+  });
+}
+
+function formatLocal(instant: Date, timeZone: string): string {
+  const { ymd, minuteOfDay } = zonedParts(instant, timeZone);
+  const [y, m, d] = ymd.split('-');
+  const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, '0');
+  const mm = String(minuteOfDay % 60).padStart(2, '0');
+  return `${d}/${m}/${y} às ${hh}:${mm}`;
+}
 
 const appointmentSelect = {
   id: true,
@@ -17,6 +45,7 @@ const appointmentSelect = {
   status: true,
   source: true,
   videoCall: true,
+  seriesId: true,
   meetingUrl: true,
   priceCents: true,
   notes: true,
@@ -101,6 +130,75 @@ export class AppointmentsService {
 
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE', entity: 'Appointment', entityId: appointment.id });
     return appointment;
+  }
+
+  /** "Repetir": cria o primeiro atendimento e as repetições de uma vez, todos ligados pelo mesmo seriesId. */
+  async createSeries(actor: AuthUser, dto: CreateAppointmentSeriesDto): Promise<SeriesResult> {
+    const firstStart = new Date(dto.startsAt);
+    const firstEnd = new Date(dto.endsAt);
+    this.assertValidInterval(firstStart, firstEnd);
+    this.assertCanActFor(actor, dto.professionalId);
+    if (dto.frequency === 'MONTHLY' && dto.count > MAX_MONTHLY_REPEATS) {
+      throw new BadRequestException(`Na repetição mensal, o máximo é ${MAX_MONTHLY_REPEATS} atendimentos (2 anos)`);
+    }
+
+    const clinic = await this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: { timezone: true } });
+    const duration = firstEnd.getTime() - firstStart.getTime();
+    const starts = seriesStarts(firstStart, dto.frequency, dto.count, clinic.timezone);
+    const seriesId = randomUUID();
+
+    const result = await serializable(this.prisma, async (tx) => {
+      await this.assertPatientAvailable(tx, actor.clinicId, dto.patientId);
+      await this.assertProfessionalValid(tx, actor.clinicId, dto.professionalId);
+
+      const free: Date[] = [];
+      const busy: Date[] = [];
+      for (const start of starts) {
+        if (await hasOverlap(tx, dto.professionalId, start, new Date(start.getTime() + duration))) busy.push(start);
+        else free.push(start);
+      }
+      const skipped = busy.map((d) => formatLocal(d, clinic.timezone));
+      if (free.length === 0) throw new ConflictException('Todos os horários da repetição já estão ocupados');
+      if (busy.length > 0 && !dto.skipConflicts) {
+        throw new ConflictException(`O profissional já tem atendimento em: ${skipped.join('; ')}. Escolha outro horário ou marque "Pular horários ocupados".`);
+      }
+
+      await tx.appointment.createMany({
+        data: free.map((start) => ({
+          clinicId: actor.clinicId,
+          patientId: dto.patientId,
+          professionalId: dto.professionalId,
+          startsAt: start,
+          endsAt: new Date(start.getTime() + duration),
+          priceCents: dto.priceCents,
+          notes: dto.notes,
+          videoCall: dto.videoCall ?? false,
+          seriesId,
+        })),
+      });
+      const created = await tx.appointment.findMany({ where: { seriesId }, select: appointmentSelect, orderBy: { startsAt: 'asc' } });
+      return { created, skipped };
+    });
+
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_SERIES', entity: 'Appointment', entityId: result.created[0].id });
+    return result;
+  }
+
+  /** Cancela este atendimento e os próximos da mesma série que ainda estão marcados. */
+  async cancelFollowing(actor: AuthUser, id: string): Promise<{ canceled: number }> {
+    const current = await this.prisma.appointment.findFirst({ where: { id, clinicId: actor.clinicId } });
+    if (!current) throw new NotFoundException('Agendamento não encontrado');
+    this.assertCanActFor(actor, current.professionalId);
+    if (!current.seriesId) throw new BadRequestException('Este atendimento não faz parte de uma repetição');
+
+    const where = { clinicId: actor.clinicId, seriesId: current.seriesId, startsAt: { gte: current.startsAt }, status: { in: OPEN_STATUSES } };
+    const affected = await this.prisma.appointment.findMany({ where });
+    const { count } = await this.prisma.appointment.updateMany({ where: { id: { in: affected.map((a) => a.id) } }, data: { status: AppointmentStatus.CANCELED } });
+
+    // Salas do Meet desses atendimentos são apagadas (sem bloquear o cancelamento).
+    for (const snapshot of affected.filter((a) => a.googleEventId)) await this.google.syncAfterUpdate(snapshot);
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CANCEL_SERIES', entity: 'Appointment', entityId: id });
+    return { canceled: count };
   }
 
   async update(actor: AuthUser, id: string, dto: UpdateAppointmentDto): Promise<AppointmentView> {

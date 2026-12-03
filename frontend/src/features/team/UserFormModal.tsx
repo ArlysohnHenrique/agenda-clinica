@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api';
-import { ROLE_LABEL } from '@/lib/format';
+import { parseSpecialties, ROLE_LABEL, specialtiesError } from '@/lib/format';
 import { queryKeys } from '@/lib/queries';
 import { passwordSchema } from '@/lib/validation';
 import type { Role, TeamMember } from '@/types';
@@ -22,6 +22,10 @@ function makeSchema(editing: boolean) {
     name: z.string().trim().min(2, 'Informe o nome').max(120),
     role: z.enum(['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST']),
     specialty: z.string().trim().max(120),
+    specialties: z.string().superRefine((v, ctx) => {
+      const error = specialtiesError(v);
+      if (error) ctx.addIssue({ code: 'custom', message: error });
+    }),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     email: editing ? z.string() : z.string().trim().email('Informe um e-mail válido'),
     password: editing ? z.string() : passwordSchema,
@@ -65,6 +69,7 @@ function UserForm({ member, onDone }: { member: TeamMember | null; onDone: () =>
       name: member?.name ?? '',
       role: member?.role ?? 'PROFESSIONAL',
       specialty: member?.specialty ?? '',
+      specialties: member?.specialties.join(', ') ?? '',
       color: member?.color ?? COLORS[0],
       email: '',
       password: '',
@@ -75,7 +80,7 @@ function UserForm({ member, onDone }: { member: TeamMember | null; onDone: () =>
   const mutation = useMutation({
     mutationFn: (data: FormData) => {
       // O próprio administrador não envia o papel (o backend também bloqueia a troca).
-      const base = { name: data.name, specialty: data.specialty, color: data.color, ...(!isSelf && { role: data.role }) };
+      const base = { name: data.name, specialty: data.specialty, specialties: parseSpecialties(data.specialties), color: data.color, ...(!isSelf && { role: data.role }) };
       return member
         ? api.patch<TeamMember>(`/users/${member.id}`, base)
         : api.post<TeamMember>('/users', { ...base, email: data.email, password: data.password });
@@ -119,8 +124,15 @@ function UserForm({ member, onDone }: { member: TeamMember | null; onDone: () =>
             ))}
           </Select>
         )}
-        <Input label="Especialidade" placeholder="Ex.: Psicologia" error={errors.specialty?.message} {...register('specialty')} />
+        <Input label="Profissão / especialidade principal" placeholder="Ex.: Psicologia" error={errors.specialty?.message} {...register('specialty')} />
       </div>
+      <Input
+        label="Especialidades e áreas de atuação"
+        placeholder="Ex.: TCC, Ansiedade, Terapia de casal"
+        hint="Separe por vírgula (até 10). Aparecem nos documentos."
+        error={errors.specialties?.message}
+        {...register('specialties')}
+      />
       <fieldset>
         <legend className="mb-2 text-sm font-medium text-slate-700">Cor na agenda</legend>
         <div className="flex flex-wrap gap-2">

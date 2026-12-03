@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/mapped-types';
 import { AppointmentStatus } from '@prisma/client';
-import { IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { OptionalText } from '../common/validation';
 
 export class CreateAppointmentDto {
@@ -33,6 +33,26 @@ export class CreateAppointmentDto {
   @IsOptional()
   @IsBoolean()
   videoCall?: boolean;
+}
+
+export const REPEAT_FREQUENCIES = ['WEEKLY', 'BIWEEKLY', 'MONTHLY'] as const;
+export type RepeatFrequency = (typeof REPEAT_FREQUENCIES)[number];
+
+/** Marcação com "Repetir": o primeiro horário mais as repetições, ligados pelo mesmo seriesId. */
+export class CreateAppointmentSeriesDto extends CreateAppointmentDto {
+  @IsIn(REPEAT_FREQUENCIES, { message: 'Frequência inválida' })
+  frequency: RepeatFrequency;
+
+  /** Total de atendimentos, contando o primeiro. */
+  @IsInt({ message: 'Informe quantas vezes repetir' })
+  @Min(2, { message: 'Repita pelo menos 2 vezes' })
+  @Max(52, { message: 'O máximo é 52 atendimentos por vez' })
+  count: number;
+
+  /** Marca só os horários livres e pula os que já estão ocupados. */
+  @IsOptional()
+  @IsBoolean()
+  skipConflicts?: boolean;
 }
 
 export class UpdateAppointmentDto extends PartialType(CreateAppointmentDto) {

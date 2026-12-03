@@ -18,6 +18,7 @@ export interface TeamMember {
   email: string;
   role: Role;
   specialty: string | null;
+  specialties: string[];
   color: string;
   active: boolean;
   createdAt: string;
@@ -54,6 +55,8 @@ export interface Appointment {
   source: 'STAFF' | 'ONLINE';
   /** Atendimento por videochamada. */
   videoCall: boolean;
+  /** Marcado com "Repetir": atendimentos da mesma série compartilham este id. */
+  seriesId: string | null;
   /** Sala do Google Meet exclusiva deste atendimento (criada sob demanda). */
   meetingUrl: string | null;
   priceCents: number | null;
@@ -143,6 +146,8 @@ export interface ProfessionalProfile {
   name: string;
   docName: string | null;
   specialty: string | null;
+  /** Especialidades e áreas de atuação, impressas nos documentos. */
+  specialties: string[];
   councilType: string | null;
   councilNumber: string | null;
   councilState: string | null;

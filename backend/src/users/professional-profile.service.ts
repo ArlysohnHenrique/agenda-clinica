@@ -13,6 +13,7 @@ export interface ProfessionalProfile {
   name: string;
   docName: string | null;
   specialty: string | null;
+  specialties: string[];
   councilType: string | null;
   councilNumber: string | null;
   councilState: string | null;
@@ -52,6 +53,7 @@ const profileSelect = {
   name: true,
   docName: true,
   specialty: true,
+  specialties: true,
   councilType: true,
   councilNumber: true,
   councilState: true,
