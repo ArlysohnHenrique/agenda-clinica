@@ -7,7 +7,7 @@ import { AvailabilityService, AvailabilityView } from './availability.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
-@Roles(Role.ADMIN, Role.PROFESSIONAL)
+// Ver: toda a equipe (a agenda marca o que fica fora do horário). Alterar: só profissionais e administrador.
 @Controller('users/:userId/availability')
 export class AvailabilityController {
   constructor(private readonly availability: AvailabilityService) {}
@@ -17,6 +17,7 @@ export class AvailabilityController {
     return this.availability.list(user, userId);
   }
 
+  @Roles(Role.ADMIN, Role.PROFESSIONAL)
   @Put()
   replace(@CurrentUser() user: AuthUser, @Param('userId', uuid) userId: string, @Body() dto: ReplaceAvailabilityDto): Promise<AvailabilityView[]> {
     return this.availability.replace(user, userId, dto.items);

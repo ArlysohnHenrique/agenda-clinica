@@ -2,26 +2,34 @@ import { addDays, addMinutes, format, isSameDay, isToday, startOfDay, startOfWee
 import { ptBR } from 'date-fns/locale';
 import { clsx } from 'clsx';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { useQueries } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/misc';
 import { AppointmentFormModal, type AppointmentModalState } from '@/features/agenda/AppointmentFormModal';
+import { combineAvailability, unavailableRanges, type MinuteRange } from '@/features/agenda/availability';
 import { layoutDay } from '@/features/agenda/layout';
+import { api } from '@/lib/api';
 import { STATUS_LABEL } from '@/lib/format';
-import { useAppointments, useTeam } from '@/lib/queries';
-import type { Appointment } from '@/types';
+import { queryKeys, useAppointments, useTeam } from '@/lib/queries';
+import type { Appointment, AvailabilityItem } from '@/types';
 
 const DAY_START_HOUR = 7;
 const DAY_END_HOUR = 21;
 const HOUR_PX = 64;
 const SLOT_MINUTES = 15;
+// Listras vermelhas: horário em que o profissional não atende.
+const OFF_HOURS_STYLE = {
+  backgroundImage: 'repeating-linear-gradient(135deg, rgba(244, 63, 94, 0.16) 0 6px, rgba(244, 63, 94, 0.04) 6px 12px)',
+};
 const HOURS = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR }, (_, i) => DAY_START_HOUR + i);
 
 type View = 'day' | 'week';
 
 export function AgendaPage() {
-  const { hasRole } = useAuth();
+  const { hasRole, user } = useAuth();
   const { data: team = [] } = useTeam();
   const [view, setView] = useState<View>(() => (window.matchMedia('(min-width: 1024px)').matches ? 'week' : 'day'));
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
@@ -38,6 +46,18 @@ export function AgendaPage() {
   const { data: appointments = [] } = useAppointments({ ...range, professionalId: professionalId || undefined });
 
   const professionals = team.filter((m) => m.active && (m.role === 'PROFESSIONAL' || m.role === 'ADMIN'));
+
+  // Horários de atendimento de quem aparece na agenda (na visão "Todos", de todos os profissionais).
+  const shownIds = hasRole('PROFESSIONAL') ? (user ? [user.id] : []) : professionalId ? [professionalId] : professionals.map((p) => p.id);
+  const availabilityQueries = useQueries({
+    queries: shownIds.map((id) => ({
+      queryKey: queryKeys.availability(id),
+      queryFn: () => api.get<AvailabilityItem[]>(`/users/${id}/availability`),
+    })),
+  });
+  const availability = combineAvailability(availabilityQueries.map((q) => q.data));
+  const shownName = shownIds.length === 1 ? (professionals.find((p) => p.id === shownIds[0])?.name ?? user?.name) : null;
+
   const step = view === 'day' ? 1 : 7;
 
   const title =
@@ -48,6 +68,14 @@ export function AgendaPage() {
   const openCreateAt = (day: Date, event: MouseEvent<HTMLDivElement>) => {
     const offsetY = event.clientY - event.currentTarget.getBoundingClientRect().top;
     const minutes = Math.floor((offsetY / HOUR_PX) * 60 / SLOT_MINUTES) * SLOT_MINUTES;
+    const minuteOfDay = DAY_START_HOUR * 60 + minutes;
+    const blocked = unavailableRanges(availability, day.getDay(), DAY_START_HOUR * 60, DAY_END_HOUR * 60).some(([start, end]) => minuteOfDay >= start && minuteOfDay < end);
+    if (blocked) {
+      toast.info(shownName ? `Fora do horário de atendimento de ${shownName}` : 'Nenhum profissional atende neste horário', {
+        description: 'Para um encaixe, use o botão Agendar.',
+      });
+      return;
+    }
     setModal({ mode: 'create', start: addMinutes(day, DAY_START_HOUR * 60 + minutes) });
   };
 
@@ -103,6 +131,12 @@ export function AgendaPage() {
         }
       />
 
+      {availability && (
+        <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
+          <span className="inline-block size-3.5 rounded border border-rose-200" style={OFF_HOURS_STYLE} />
+          {shownName ? `Fora do horário de atendimento de ${shownName}` : 'Nenhum profissional atende'}
+        </p>
+      )}
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <div className={clsx(view === 'week' && 'min-w-[860px]')}>
@@ -139,6 +173,7 @@ export function AgendaPage() {
                   key={day.toISOString()}
                   day={day}
                   appointments={appointments.filter((a) => isSameDay(new Date(a.startsAt), day))}
+                  offHours={unavailableRanges(availability, day.getDay(), DAY_START_HOUR * 60, DAY_END_HOUR * 60)}
                   onEmptyClick={(event) => openCreateAt(day, event)}
                   onAppointmentClick={(appointment) => setModal({ mode: 'edit', appointment })}
                 />
@@ -156,11 +191,13 @@ export function AgendaPage() {
 interface DayColumnProps {
   day: Date;
   appointments: Appointment[];
+  /** Trechos fora do horário de atendimento (minutos do dia). */
+  offHours: MinuteRange[];
   onEmptyClick: (event: MouseEvent<HTMLDivElement>) => void;
   onAppointmentClick: (appointment: Appointment) => void;
 }
 
-function DayColumn({ day, appointments, onEmptyClick, onAppointmentClick }: DayColumnProps) {
+function DayColumn({ day, appointments, offHours, onEmptyClick, onAppointmentClick }: DayColumnProps) {
   const positioned = useMemo(() => layoutDay(appointments), [appointments]);
   const dayStart = addMinutes(day, DAY_START_HOUR * 60).getTime();
   const toPx = (date: Date) => ((date.getTime() - dayStart) / 3_600_000) * HOUR_PX;
@@ -174,6 +211,15 @@ function DayColumn({ day, appointments, onEmptyClick, onAppointmentClick }: DayC
     >
       {HOURS.map((hour, i) => (
         <div key={hour} className="absolute inset-x-0 border-t border-slate-100" style={{ top: i * HOUR_PX }} />
+      ))}
+
+      {offHours.map(([start, end]) => (
+        <div
+          key={start}
+          className="pointer-events-none absolute inset-x-0 cursor-not-allowed"
+          style={{ ...OFF_HOURS_STYLE, top: ((start - DAY_START_HOUR * 60) / 60) * HOUR_PX, height: ((end - start) / 60) * HOUR_PX }}
+          aria-hidden
+        />
       ))}
 
       {isToday(day) && <NowLine toPx={toPx} />}

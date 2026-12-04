@@ -8,7 +8,10 @@ import { validateWindows } from './windows';
 
 export type AvailabilityView = AvailabilityItemDto & { id: string };
 
-/** Horários semanais de atendimento. Cada um edita os seus; o administrador edita os de todos. */
+/**
+ * Horários semanais de atendimento. Toda a equipe da clínica vê (a agenda marca o que fica fora do horário);
+ * cada um edita os seus e o administrador edita os de todos.
+ */
 @Injectable()
 export class AvailabilityService {
   constructor(
@@ -17,7 +20,7 @@ export class AvailabilityService {
   ) {}
 
   async list(actor: AuthUser, userId: string): Promise<AvailabilityView[]> {
-    await this.ensureAccess(actor, userId);
+    await this.ensureAccess(actor, userId, 'read');
     return this.prisma.availability.findMany({
       where: { userId },
       select: { id: true, weekday: true, startMinute: true, endMinute: true, slotMinutes: true },
@@ -26,7 +29,7 @@ export class AvailabilityService {
   }
 
   async replace(actor: AuthUser, userId: string, items: AvailabilityItemDto[]): Promise<AvailabilityView[]> {
-    await this.ensureAccess(actor, userId);
+    await this.ensureAccess(actor, userId, 'write');
     validateWindows(items);
     await this.prisma.$transaction([
       this.prisma.availability.deleteMany({ where: { userId } }),
@@ -36,8 +39,8 @@ export class AvailabilityService {
     return this.list(actor, userId);
   }
 
-  private async ensureAccess(actor: AuthUser, userId: string): Promise<void> {
-    if (actor.role !== Role.ADMIN && actor.id !== userId) {
+  private async ensureAccess(actor: AuthUser, userId: string, mode: 'read' | 'write'): Promise<void> {
+    if (mode === 'write' && actor.role !== Role.ADMIN && actor.id !== userId) {
       throw new ForbiddenException('Você só pode alterar os seus próprios horários');
     }
     const target = await this.prisma.user.findFirst({

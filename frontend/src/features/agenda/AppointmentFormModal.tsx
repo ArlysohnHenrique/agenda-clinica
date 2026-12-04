@@ -13,9 +13,10 @@ import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api';
 import { centsToInput, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, parseMoney, STATUS_LABEL, whatsappLink } from '@/lib/format';
-import { queryKeys, useTeam } from '@/lib/queries';
+import { queryKeys, useAvailability, useTeam } from '@/lib/queries';
 import type { Appointment, AppointmentStatus } from '@/types';
 import { PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
+import { isWithinAvailability } from './availability';
 import { PatientPicker } from './PatientPicker';
 import { VideoCallActions } from './VideoCallActions';
 
@@ -121,7 +122,18 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
       skipConflicts: false,
     },
   });
-  const [repeat, frequency, count, date, time] = watch(['repeat', 'frequency', 'count', 'date', 'time']);
+  const [repeat, frequency, count, date, time, duration, selectedProfessionalId] = watch(['repeat', 'frequency', 'count', 'date', 'time', 'duration', 'professionalId']);
+
+  // Encaixe fora do horário de atendimento: permitido, mas avisado.
+  const { data: availability } = useAvailability(selectedProfessionalId || undefined);
+  const outsideHours = (() => {
+    if (!availability?.length || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || !/^\d{2}:\d{2}$/.test(time ?? '')) return false;
+    const [h, m] = time.split(':').map(Number);
+    const startMinute = h * 60 + m;
+    const weekday = new Date(`${date}T12:00:00`).getDay();
+    return !isWithinAvailability(availability, weekday, startMinute, startMinute + Number(duration));
+  })();
+  const professionalName = professionals.find((p) => p.id === selectedProfessionalId)?.name ?? user?.name;
 
   const mutation = useMutation({
     mutationFn: (data: FormData): Promise<Appointment | SeriesResult> => {
@@ -215,6 +227,12 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
           ))}
         </Select>
       </div>
+
+      {outsideHours && (
+        <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          Fora do horário de atendimento de {professionalName}. Se for um encaixe combinado, pode salvar normalmente.
+        </p>
+      )}
 
       {editing && (
         <Select label="Situação" {...register('status')}>

@@ -121,6 +121,15 @@ describe('segurança da API (e2e)', () => {
       await clinicA.post(`/api/patients/${patientA}/anonymize`).set(H).expect(409);
     });
 
+    it('a recepção vê os horários de atendimento (para a agenda), mas não altera; outra clínica não vê', async () => {
+      const me = await clinicA.get('/api/auth/me').expect(200);
+      const url = `/api/users/${me.body.id}/availability`;
+      await receptionist.get(url).expect(200);
+      await receptionist.put(url).set(H).send({ items: [] }).expect(403);
+      await professional.put(url).set(H).send({ items: [] }).expect(403);
+      await clinicB.get(url).expect(404);
+    });
+
     it('a recepção não registra despesas', async () => {
       await receptionist
         .post('/api/finance/entries')
