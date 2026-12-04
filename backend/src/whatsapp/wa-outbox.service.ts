@@ -24,11 +24,18 @@ const STALE_AFTER: Partial<Record<WaKind, number>> = {
   RESCHEDULED: 12 * HOUR,
   BIRTHDAY: 14 * HOUR,
   PAYMENT: 2 * HOUR,
+  MEETING_LINK: 2 * HOUR,
+  REMINDER_MANUAL: 2 * HOUR,
 };
-/** Cobrança recém-criada é enviada na hora pela própria requisição; a rodada de envio só pega as que ficaram para trás. */
+/** Mensagens que a equipe manda na hora, por um botão (não dependem das mensagens automáticas ligadas). */
+const ON_DEMAND = [WaKind.PAYMENT, WaKind.MEETING_LINK, WaKind.REMINDER_MANUAL];
+type OnDemandKind = (typeof ON_DEMAND)[number];
+const isOnDemand = (kind: WaKind): kind is OnDemandKind => (ON_DEMAND as WaKind[]).includes(kind);
+const REMINDER_KINDS: WaKind[] = [WaKind.REMINDER_24H, WaKind.REMINDER_2H, WaKind.REMINDER_MANUAL];
+/** Mensagem pedida por um botão é enviada na hora pela própria requisição; a rodada de envio só pega as que ficaram para trás. */
 const PAYMENT_GRACE_MS = 2 * 60_000;
 
-export interface PaymentSendResult {
+export interface SendNowResult {
   sent: boolean;
   /** Por que não foi pelo WhatsApp do sistema (a equipe envia pelo próprio WhatsApp). */
   reason?: string;
@@ -39,7 +46,7 @@ const BIRTHDAY_HOUR = 9;
 export type WaPrefKey = 'booked' | 'reminder24h' | 'reminder2h' | 'canceled' | 'birthday';
 export type WaPrefs = Partial<Record<WaPrefKey, boolean>>;
 
-const PREF_OF: Record<Exclude<WaKind, 'PAYMENT'>, WaPrefKey> = {
+const PREF_OF: Record<Exclude<WaKind, OnDemandKind>, WaPrefKey> = {
   BOOKED: 'booked',
   REMINDER_24H: 'reminder24h',
   REMINDER_2H: 'reminder2h',
@@ -143,12 +150,26 @@ export class WaOutboxService implements OnModuleInit {
     await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.RESCHEDULED, dedupeKey: `RESCHEDULED:${a.id}:${a.startsAt.getTime()}` }));
   }
 
+  /** Cobrança: manda o link de pagamento na hora (a equipe clicou em "enviar cobrança"). */
+  onPaymentLink(appointmentId: string, paymentId: string): Promise<SendNowResult> {
+    return this.sendNow(WaKind.PAYMENT, appointmentId, paymentId);
+  }
+
+  /** Sessão online: manda o link da sala do Meet na hora. */
+  sendMeetingLink(appointmentId: string): Promise<SendNowResult> {
+    return this.sendNow(WaKind.MEETING_LINK, appointmentId);
+  }
+
+  /** Lembrete pedido pela equipe (com as opções 1/2/3 se o paciente ainda não confirmou). */
+  sendReminderNow(appointmentId: string): Promise<SendNowResult> {
+    return this.sendNow(WaKind.REMINDER_MANUAL, appointmentId);
+  }
+
   /**
-   * Cobrança: manda o link de pagamento na hora (a equipe clicou em "enviar cobrança").
-   * Quando não dá (WhatsApp do sistema desligado, paciente sem autorização...), devolve o motivo
-   * e a tela abre o WhatsApp da equipe com a mensagem pronta, como antes.
+   * Envia na hora uma mensagem pedida por um botão e devolve se saiu. Quando não dá (WhatsApp do sistema
+   * desligado, paciente sem autorização...), devolve o motivo para a tela mostrar.
    */
-  async onPaymentLink(appointmentId: string, paymentId: string): Promise<PaymentSendResult> {
+  private async sendNow(kind: WaKind, appointmentId: string, paymentId?: string): Promise<SendNowResult> {
     if (!this.active) return { sent: false, reason: 'O WhatsApp do sistema não está ligado' };
     if (!this.connection.isOpen) return { sent: false, reason: 'O WhatsApp do sistema está desconectado' };
     try {
@@ -158,6 +179,10 @@ export class WaOutboxService implements OnModuleInit {
         select: {
           clinicId: true,
           patientId: true,
+          status: true,
+          startsAt: true,
+          videoCall: true,
+          meetingUrl: true,
           clinic: { select: { plan: true, planExpiresAt: true } },
           patient: { select: { whatsappOptIn: true, phone: true, anonymizedAt: true, archivedAt: true } },
         },
@@ -165,10 +190,17 @@ export class WaOutboxService implements OnModuleInit {
       if (!appointment) return { sent: false, reason: 'Atendimento não encontrado' };
       const { clinic, patient } = appointment;
       if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) {
-        return { sent: false, reason: 'O plano da clínica não inclui mensagens automáticas' };
+        return { sent: false, reason: 'O plano da clínica não inclui mensagens pelo WhatsApp do sistema' };
       }
       if (!patient.phone || patient.anonymizedAt || patient.archivedAt) return { sent: false, reason: 'Paciente sem telefone' };
-      if (!patient.whatsappOptIn) return { sent: false, reason: 'O paciente não autorizou receber mensagens automáticas' };
+      if (!patient.whatsappOptIn) return { sent: false, reason: 'O paciente não autorizou receber mensagens pelo WhatsApp' };
+      if (kind !== WaKind.PAYMENT) {
+        if (!OPEN.includes(appointment.status)) return { sent: false, reason: 'O atendimento não está marcado' };
+        if (appointment.startsAt <= now) return { sent: false, reason: 'O horário do atendimento já passou' };
+      }
+      if (kind === WaKind.MEETING_LINK && (!appointment.videoCall || !appointment.meetingUrl)) {
+        return { sent: false, reason: 'Crie a sala do Meet antes de enviar o link' };
+      }
 
       const created = await this.prisma.whatsAppMessage.create({
         data: {
@@ -176,8 +208,8 @@ export class WaOutboxService implements OnModuleInit {
           patientId: appointment.patientId,
           appointmentId,
           paymentId,
-          kind: WaKind.PAYMENT,
-          dedupeKey: `PAYMENT:${paymentId}:${now.getTime()}`,
+          kind,
+          dedupeKey: `${kind}:${paymentId ?? appointmentId}:${now.getTime()}`,
         },
         include: messageInclude,
       });
@@ -185,7 +217,7 @@ export class WaOutboxService implements OnModuleInit {
       const after = await this.prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: created.id }, select: { status: true, error: true } });
       return after.status === 'SENT' ? { sent: true } : { sent: false, reason: after.error ?? 'Não foi possível enviar' };
     } catch (error) {
-      this.logger.warn(`Falha ao enviar cobrança: ${(error as Error).message}`);
+      this.logger.warn(`Falha ao enviar ${kind}: ${(error as Error).message}`);
       return { sent: false, reason: 'Não foi possível enviar pelo WhatsApp do sistema' };
     }
   }
@@ -299,7 +331,7 @@ export class WaOutboxService implements OnModuleInit {
     let sent = 0;
     try {
       const queued = await this.prisma.whatsAppMessage.findMany({
-        where: { status: 'PENDING', NOT: { kind: WaKind.PAYMENT, createdAt: { gt: new Date(Date.now() - PAYMENT_GRACE_MS) } } },
+        where: { status: 'PENDING', NOT: { kind: { in: ON_DEMAND }, createdAt: { gt: new Date(Date.now() - PAYMENT_GRACE_MS) } } },
         include: messageInclude,
         orderBy: { createdAt: 'asc' },
         take: BATCH,
@@ -360,14 +392,14 @@ export class WaOutboxService implements OnModuleInit {
         where: { id: message.id },
         data: { status: 'SENT', jid, sentAt: new Date(), asksReply: !!ctx.askConfirmation, error: null },
       });
-      if (message.appointmentId && (message.kind === 'REMINDER_24H' || message.kind === 'REMINDER_2H')) {
+      if (message.appointmentId && REMINDER_KINDS.includes(message.kind)) {
         await this.prisma.appointment.update({ where: { id: message.appointmentId }, data: { reminderSentAt: new Date(), reminderError: null } });
       }
       return true;
     } catch (error) {
       const reason = (error as Error).message.slice(0, 255);
       await this.prisma.whatsAppMessage.update({ where: { id: message.id }, data: { status: 'FAILED', error: reason } });
-      if (message.appointmentId && (message.kind === 'REMINDER_24H' || message.kind === 'REMINDER_2H')) {
+      if (message.appointmentId && REMINDER_KINDS.includes(message.kind)) {
         await this.prisma.appointment.update({ where: { id: message.appointmentId }, data: { reminderError: reason } }).catch(() => undefined);
       }
       return false;
@@ -380,11 +412,14 @@ export class WaOutboxService implements OnModuleInit {
     if (stale && now.getTime() - m.createdAt.getTime() > stale) return 'Expirou (WhatsApp estava desconectado)';
     const { clinic, patient, appointment } = m;
     if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) return 'Plano sem lembretes';
-    if (m.kind === 'PAYMENT') {
+    if (isOnDemand(m.kind)) {
       // Enviada a pedido da equipe: não depende das mensagens automáticas ligadas.
       if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
       if (!appointment) return 'Atendimento não existe mais';
-      if (appointment.status === AppointmentStatus.CANCELED) return 'Atendimento cancelado';
+      if (m.kind === 'PAYMENT') return appointment.status === AppointmentStatus.CANCELED ? 'Atendimento cancelado' : null;
+      if (!OPEN.includes(appointment.status)) return 'Atendimento não está mais marcado';
+      if (appointment.startsAt <= now) return 'Horário já passou';
+      if (m.kind === 'MEETING_LINK' && (!appointment.videoCall || !appointment.meetingUrl)) return 'Sessão sem sala do Meet';
       return null;
     }
     if (!clinic.remindersEnabled) return 'Lembretes desligados na clínica';
@@ -415,7 +450,7 @@ export class WaOutboxService implements OnModuleInit {
   private context(m: QueuedMessage, now: Date): MessageContext {
     const a = m.appointment;
     const askConfirmation =
-      (m.kind === 'REMINDER_24H' || m.kind === 'REMINDER_2H') && a?.status === AppointmentStatus.SCHEDULED && a.patientReply !== 'RESCHEDULE';
+      REMINDER_KINDS.includes(m.kind) && a?.status === AppointmentStatus.SCHEDULED && a.patientReply !== 'RESCHEDULE';
     return {
       patientName: m.patient.name,
       clinicName: m.clinic.name,
@@ -427,9 +462,10 @@ export class WaOutboxService implements OnModuleInit {
     };
   }
 
-  /** Qual modelo de texto usar (o cancelamento da repetição inteira tem texto próprio). */
+  /** Qual modelo de texto usar (o cancelamento da repetição inteira tem texto próprio; o lembrete do botão usa o de 24h). */
   private templateKey(m: QueuedMessage): TemplateKey {
     if (m.kind === 'CANCELED' && m.dedupeKey.startsWith('CANCELED_SERIES:')) return 'CANCELED_SERIES';
+    if (m.kind === 'REMINDER_MANUAL') return 'REMINDER_24H';
     return m.kind;
   }
 

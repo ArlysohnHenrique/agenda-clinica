@@ -13,6 +13,7 @@ export const TEMPLATE_KEYS = [
   'RESCHEDULED',
   'BIRTHDAY',
   'PAYMENT',
+  'MEETING_LINK',
   'REPLY_CONFIRMED',
   'REPLY_CANCELED',
   'REPLY_RESCHEDULE',
@@ -45,6 +46,7 @@ export const PLACEHOLDERS = {
   proximas_sessoes: { label: 'Bloco com as próximas sessões marcadas na repetição', example: 'Também ficaram marcadas as próximas 3 sessões, no mesmo horário.' },
   contato: { label: 'Bloco com o WhatsApp da clínica (se o profissional cadastrou)', example: 'Para falar com a clínica: (32) 99958-2048' },
   telefone_clinica: { label: 'Só o WhatsApp da clínica (vazio se não houver)', example: '(32) 99958-2048' },
+  link_meet: { label: 'Só o link da sala do Google Meet', example: 'https://meet.google.com/abc-defg-hij' },
   link_pagamento: { label: 'Link da página de pagamento', example: 'https://exemplo.com/pagar/abc123' },
   valores: { label: 'Bloco com os valores do PIX e do cartão', example: 'PIX: R$ 200,00\nCartão: R$ 210,49' },
 } satisfies Record<string, PlaceholderDef>;
@@ -75,7 +77,7 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
   },
   REMINDER_24H: {
     label: 'Lembrete 24 horas antes',
-    description: 'Pede a confirmação. O paciente responde 1, 2 ou 3 e a agenda muda sozinha.',
+    description: 'Pede a confirmação. O paciente responde 1, 2 ou 3 e a agenda muda sozinha. Também é o texto do botão "Enviar lembrete" do agendamento.',
     placeholders: [...SESSION, 'link_sala', 'opcoes'],
     required: ['opcoes'],
     defaults: [
@@ -131,6 +133,16 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
     defaults: [
       `Olá, {nome}! Segue o link para pagar sua sessão de {dia} às {hora} com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
       `Oi, {nome}! Aqui está o link para o pagamento da sua sessão de {dia} às {hora} com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
+    ],
+  },
+  MEETING_LINK: {
+    label: 'Link da sala do Meet',
+    description: 'Sai quando a equipe clica em "Enviar link da sala" numa sessão online.',
+    placeholders: [...SESSION, 'link_meet'],
+    required: ['link_meet'],
+    defaults: [
+      `Olá, {nome}! Sua sessão online com {profissional} é *{dia} às {hora}*.\n\nPara entrar, acesse:\n{link_meet}\n\nAo abrir, clique em "Pedir para participar" e aguarde: você será admitido(a) na sala.\n\n${FOOTER}`,
+      `Oi, {nome}! Aqui está o link da sua sessão online com {profissional}, *{dia} às {hora}*:\n{link_meet}\n\nAo entrar, clique em "Pedir para participar" e aguarde ser admitido(a).\n\n${FOOTER}`,
     ],
   },
   REPLY_CONFIRMED: {

@@ -31,6 +31,8 @@ const KIND_LABEL: Record<string, string> = {
   RESCHEDULED: 'Mudança de horário',
   BIRTHDAY: 'Aniversário',
   PAYMENT: 'Cobrança',
+  MEETING_LINK: 'Link da sala',
+  REMINDER_MANUAL: 'Lembrete (botão)',
 };
 
 const formatPhone = (digits: string) => {

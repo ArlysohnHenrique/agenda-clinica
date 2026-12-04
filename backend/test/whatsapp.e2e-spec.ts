@@ -286,6 +286,42 @@ describe('WhatsApp embutido (e2e)', () => {
     expect(sent.length).toBe(before + 1);
   });
 
+  it('botões do agendamento: link da sala e lembrete saem pelo WhatsApp do sistema', async () => {
+    const id = await book(110);
+    await outbox.drain();
+
+    // Sem sala criada: diz o motivo e nada sai.
+    const before = sent.length;
+    const noRoom = await admin.post(`/api/appointments/${id}/whatsapp/meeting-link`).set(H).expect(200);
+    expect(noRoom.body).toMatchObject({ sent: false, reason: expect.stringContaining('sala do Meet') });
+
+    await prisma.appointment.update({ where: { id }, data: { videoCall: true, meetingUrl: 'https://meet.google.com/abc-defg-hij' } });
+    const link = await admin.post(`/api/appointments/${id}/whatsapp/meeting-link`).set(H).expect(200);
+    expect(link.body).toEqual({ sent: true });
+    expect(lastText()).toContain('https://meet.google.com/abc-defg-hij');
+    expect(lastText()).toContain('Pedir para participar');
+
+    // Lembrete na hora: pede a confirmação e a resposta "1" funciona.
+    const reminder = await admin.post(`/api/appointments/${id}/whatsapp/reminder`).set(H).expect(200);
+    expect(reminder.body).toEqual({ sent: true });
+    expect(lastText()).toContain('*1* - Confirmar');
+    expect(sent.length).toBe(before + 2);
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id } })).reminderSentAt).not.toBeNull();
+    await outbox.handleInbound({ jids: ['5532999582048@s.whatsapp.net'], text: '1' });
+    expect(await prisma.appointment.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'CONFIRMED', patientReply: 'CONFIRMED' });
+
+    // Mesmo com as mensagens automáticas da clínica desligadas, o botão funciona.
+    await admin.patch('/api/clinic').set(H).send({ remindersEnabled: false }).expect(200);
+    expect((await admin.post(`/api/appointments/${id}/whatsapp/reminder`).set(H).expect(200)).body).toEqual({ sent: true });
+    await admin.patch('/api/clinic').set(H).send({ remindersEnabled: true }).expect(200);
+
+    // Sessão cancelada: não manda.
+    await admin.patch(`/api/appointments/${id}`).set(H).send({ status: 'CANCELED' }).expect(200);
+    await outbox.drain();
+    const canceled = await admin.post(`/api/appointments/${id}/whatsapp/reminder`).set(H).expect(200);
+    expect(canceled.body).toMatchObject({ sent: false, reason: expect.stringContaining('não está marcado') });
+  });
+
   it('painel da plataforma mostra o status e os números', async () => {
     const stats = await outbox.stats();
     expect(stats.sentToday).toBeGreaterThan(5);

@@ -497,6 +497,9 @@ enum WaKind {
   RESCHEDULED
   BIRTHDAY
   PAYMENT
+  // Enviadas na hora pela equipe (botões do agendamento).
+  MEETING_LINK
+  REMINDER_MANUAL
 }
 
 enum WaStatus {

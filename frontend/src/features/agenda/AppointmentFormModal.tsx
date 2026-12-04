@@ -1,7 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addMinutes, addMonths, addWeeks, differenceInMinutes, format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { CreditCard, FileText, MessageCircle, Repeat } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -13,10 +12,11 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api';
-import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, PATIENT_REPLY_LABEL, STATUS_LABEL, whatsappLink } from '@/lib/format';
+import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, PATIENT_REPLY_LABEL, STATUS_LABEL } from '@/lib/format';
 import { queryKeys, useAvailability, useTeam } from '@/lib/queries';
 import type { Appointment, AppointmentStatus, PaymentMethod } from '@/types';
-import { isMobile, PaymentActions, sendPaymentLink, useAutoCharge } from '@/features/payments/PaymentActions';
+import { PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
+import { showSendResult, type SendNowResult } from '@/features/whatsapp/sendResult';
 import { isWithinAvailability } from './availability';
 import { PatientPicker } from './PatientPicker';
 import { VideoCallActions } from './VideoCallActions';
@@ -150,7 +150,6 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
     return !isWithinAvailability(availability, weekday, startMinute, startMinute + Number(duration));
   })();
   const professionalName = professionals.find((p) => p.id === selectedProfessionalId)?.name ?? user?.name;
-  const autoCharge = useAutoCharge();
 
   const mutation = useMutation({
     mutationFn: (data: FormData & { chargeNow?: boolean }): Promise<Appointment | SeriesResult> => {
@@ -190,7 +189,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
           action: {
             label: 'Cobrar pelo WhatsApp',
             onClick: () =>
-              void sendPaymentLink(result, { auto: autoCharge })
+              void sendPaymentLink(result)
                 .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll }))
                 .catch((error: unknown) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível gerar a cobrança')),
           },
@@ -206,17 +205,15 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
   /** Salva e, no atendimento online, já manda a cobrança (PIX ou cartão) pelo WhatsApp. */
   const saveAndCharge = async (data: FormData) => {
     // No celular, a janela do WhatsApp precisa abrir ainda dentro do clique (senão o navegador bloqueia).
-    // Com o WhatsApp do sistema a cobrança sai sozinha: nenhuma janela é aberta.
-    const popup = !autoCharge && isMobile() ? window.open('', '_blank') : null;
     let created: Appointment;
     try {
       created = (await mutation.mutateAsync({ ...data, chargeNow: true })) as Appointment;
     } catch {
-      popup?.close(); // o erro ao salvar já aparece pela própria mutation
+      // o erro ao salvar já aparece pela própria mutation
       return;
     }
     try {
-      await sendPaymentLink(created, { auto: autoCharge, preopened: popup });
+      await sendPaymentLink(created);
       void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
     } catch (error) {
       toast.error('Agendamento salvo, mas a cobrança não foi enviada', { description: error instanceof ApiError ? error.message : undefined });
@@ -401,7 +398,6 @@ function PaymentStep({
 }) {
   const [method, setMethod] = useState<PaymentMethod>(data.paymentMethod);
   const [sendCharge, setSendCharge] = useState(false);
-  const autoCharge = useAutoCharge();
   const hasPrice = !!parseMoney(data.price);
   const online = data.videoCall && !data.repeat;
 
@@ -413,9 +409,7 @@ function PaymentStep({
             label="Deseja enviar a cobrança?"
             hint={
               hasPrice
-                ? autoCharge
-                  ? 'Ao salvar, o sistema envia sozinho ao paciente, pelo WhatsApp, o link para pagar por PIX ou cartão. O pagamento entra sozinho no financeiro.'
-                  : 'O paciente recebe no WhatsApp um link para pagar por PIX ou cartão, e o pagamento entra sozinho no financeiro.'
+                ? 'Ao salvar, o sistema envia sozinho ao paciente, pelo WhatsApp, o link para pagar por PIX ou cartão. O pagamento entra sozinho no financeiro.'
                 : 'Informe o valor do atendimento para enviar a cobrança.'
             }
             checked={sendCharge}
@@ -509,21 +503,37 @@ function CancelFollowing({ appointment, onDone }: { appointment: Appointment; on
   );
 }
 
-/** Atalhos do agendamento: abrir a ficha do paciente e mandar mensagem pelo WhatsApp (envio manual, gratuito). */
+/** Atalhos do agendamento: abrir a ficha do paciente e mandar um lembrete pelo WhatsApp do sistema. */
 function AppointmentShortcuts({ appointment, onNavigate }: { appointment: Appointment; onNavigate: () => void }) {
-  const start = new Date(appointment.startsAt);
-  const message = `Olá, ${appointment.patient.name.split(' ')[0]}! Lembrando do seu atendimento em ${format(start, "EEEE, dd/MM 'às' HH:mm", { locale: ptBR })} com ${appointment.professional.name}. Pode confirmar?`;
-  const link = appointment.patient.phone ? whatsappLink(appointment.patient.phone, message) : null;
+  const queryClient = useQueryClient();
+  const canRemind = (appointment.status === 'SCHEDULED' || appointment.status === 'CONFIRMED') && new Date(appointment.startsAt) > new Date();
+  const remind = useMutation({
+    mutationFn: () => api.post<SendNowResult>(`/appointments/${appointment.id}/whatsapp/reminder`),
+    onSuccess: (result) => {
+      showSendResult(result, {
+        success: 'Lembrete enviado pelo WhatsApp',
+        description: appointment.status === 'SCHEDULED' ? 'O paciente pode responder 1, 2 ou 3 para confirmar, cancelar ou remarcar.' : undefined,
+        failure: 'O lembrete não foi enviado',
+      });
+      if (result.sent) void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível enviar o lembrete'),
+  });
 
   return (
     <div className="flex flex-wrap gap-2 rounded-xl bg-slate-50 p-3 text-sm">
       <Link to={`/pacientes/${appointment.patient.id}`} onClick={onNavigate} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-white">
         <FileText className="size-4" /> Ficha do paciente
       </Link>
-      {link && (
-        <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium text-emerald-700 hover:bg-white">
-          <MessageCircle className="size-4" /> Enviar lembrete no WhatsApp
-        </a>
+      {canRemind && (
+        <button
+          type="button"
+          disabled={remind.isPending}
+          onClick={() => remind.mutate()}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium text-emerald-700 hover:bg-white disabled:opacity-60"
+        >
+          <MessageCircle className="size-4" /> {remind.isPending ? 'Enviando lembrete…' : 'Enviar lembrete pelo WhatsApp'}
+        </button>
       )}
       {appointment.reminderSentAt && <span className="self-center text-xs text-slate-500">Lembrete automático enviado</span>}
       {appointment.patientReply && (

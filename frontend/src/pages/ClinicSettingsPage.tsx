@@ -87,8 +87,8 @@ export function ClinicSettingsPage() {
               </>
             ) : (
               <p className="text-sm text-slate-500">
-                O envio automático ainda não foi ligado pela administração do sistema. Enquanto isso, use o
-                botão <strong>Enviar lembrete no WhatsApp</strong> em cada agendamento: ele abre o WhatsApp com a mensagem pronta, sem custo.
+                O WhatsApp do sistema ainda não foi ligado pela administração. Enquanto isso, lembretes, cobranças e links da sala não são enviados pelo
+                WhatsApp; os links podem ser copiados no próprio agendamento.
               </p>
             )}
           </Section>

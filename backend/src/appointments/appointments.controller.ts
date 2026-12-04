@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser } from '../common/decorators';
 import { AppointmentsSummaryQuery, CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, UpdateAppointmentDto } from './appointments.dto';
 import { AppointmentsService, AppointmentsSummary, AppointmentView, SeriesResult } from './appointments.service';
+import type { SendNowResult } from '../whatsapp/wa-outbox.service';
 
 @Controller('appointments')
 export class AppointmentsController {
@@ -60,5 +61,21 @@ export class AppointmentsController {
   @Post(':id/meeting')
   createMeeting(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<{ meetingUrl: string }> {
     return this.appointments.createMeeting(user, id);
+  }
+
+  /** Envia o link da sala do Meet ao paciente pelo WhatsApp do sistema. */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post(':id/whatsapp/meeting-link')
+  sendMeetingLink(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<SendNowResult> {
+    return this.appointments.sendWhatsApp(user, id, 'meeting-link');
+  }
+
+  /** Envia agora um lembrete da sessão (com as opções 1/2/3) pelo WhatsApp do sistema. */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post(':id/whatsapp/reminder')
+  sendReminder(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<SendNowResult> {
+    return this.appointments.sendWhatsApp(user, id, 'reminder');
   }
 }

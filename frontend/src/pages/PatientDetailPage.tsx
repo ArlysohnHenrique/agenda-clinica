@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { format, subYears } from 'date-fns';
-import { ArrowLeft, CalendarDays, FileText, MessageCircle, Pencil, Plus, Wallet } from 'lucide-react';
+import { ArrowLeft, CalendarDays, FileText, Pencil, Plus, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
@@ -13,7 +13,7 @@ import { PatientFormModal } from '@/features/patients/PatientFormModal';
 import { PrivacyPanel } from '@/features/patients/PrivacyPanel';
 import { PatientMessagesPanel } from '@/features/whatsapp/PatientMessagesPanel';
 import { RecordsPanel } from '@/features/records/RecordsPanel';
-import { formatCpf, formatDateOnly, formatMoney, formatPhone, STATUS_LABEL, STATUS_STYLE, whatsappLink } from '@/lib/format';
+import { formatCpf, formatDateOnly, formatMoney, formatPhone, STATUS_LABEL, STATUS_STYLE } from '@/lib/format';
 import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { useEntries, usePatient, usePatientAppointments } from '@/lib/queries';
 import type { Role } from '@/types';
@@ -47,8 +47,6 @@ export function PatientDetailPage() {
     return <EmptyState icon={CalendarDays} title="Paciente não encontrado" action={<Link to="/pacientes" className="text-sm font-medium text-brand-700">Voltar para pacientes</Link>} />;
   }
 
-  const chat = patient.phone ? whatsappLink(patient.phone, `Olá, ${patient.name.split(' ')[0]}!`) : null;
-
   return (
     <>
       <Link to="/pacientes" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800">
@@ -71,11 +69,6 @@ export function PatientDetailPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {chat && (
-              <a href={chat} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-medium text-emerald-700 ring-1 ring-slate-200 hover:bg-slate-50">
-                <MessageCircle className="size-4" /> WhatsApp
-              </a>
-            )}
             {hasRole('ADMIN', 'PROFESSIONAL') && !patient.anonymizedAt && (
               <Link
                 to={`/pacientes/${patient.id}/documento`}

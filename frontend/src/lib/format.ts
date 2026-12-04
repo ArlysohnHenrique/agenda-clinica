@@ -114,29 +114,6 @@ export const WEEKDAY_LABEL = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta'
 
 // ---------- WhatsApp ----------
 
-/** Link "clique para conversar" do WhatsApp com a mensagem já escrita (gratuito, envio manual). */
-export function whatsappLink(phone: string, text: string): string | null {
-  const international = toWhatsAppNumber(phone);
-  return international ? `https://wa.me/${international}?text=${encodeURIComponent(text)}` : null;
-}
-
-/**
- * Links para abrir a conversa já com a mensagem escrita:
- * - app: no computador, abre direto o aplicativo do WhatsApp instalado (whatsapp://);
- *        no celular, usa o wa.me, que o próprio celular abre no aplicativo.
- * - web: alternativa pelo WhatsApp Web, para quem não tem o aplicativo no computador.
- */
-export function whatsappLinks(phone: string, text: string, userAgent = navigator.userAgent): { app: string; web: string } | null {
-  const international = toWhatsAppNumber(phone);
-  if (!international) return null;
-  const encoded = encodeURIComponent(text);
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(userAgent);
-  return {
-    app: isMobile ? `https://wa.me/${international}?text=${encoded}` : `whatsapp://send?phone=${international}&text=${encoded}`,
-    web: `https://web.whatsapp.com/send?phone=${international}&text=${encoded}`,
-  };
-}
-
 /** Telefone brasileiro → formato internacional sem símbolos (55 + DDD + número). Inválido → null. */
 export function toWhatsAppNumber(phone: string): string | null {
   const digits = phone.replace(/\D/g, '');

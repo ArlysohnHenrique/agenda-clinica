@@ -6,7 +6,7 @@ import { AuthUser } from '../common/auth-user';
 import { assertNoOverlap, FREE_SLOT_STATUSES, hasOverlap, serializable, Tx } from '../common/scheduling';
 import { addDaysYmd, addMonthsYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { AppointmentSnapshot, GoogleService } from '../google/google.service';
-import { WaOutboxService } from '../whatsapp/wa-outbox.service';
+import { SendNowResult, WaOutboxService } from '../whatsapp/wa-outbox.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppointmentsSummaryQuery, CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, RepeatFrequency, UpdateAppointmentDto } from './appointments.dto';
 
@@ -331,6 +331,19 @@ export class AppointmentsService {
   /** Cria (ou devolve) a sala do Google Meet exclusiva do atendimento. */
   createMeeting(actor: AuthUser, id: string): Promise<{ meetingUrl: string }> {
     return this.google.ensureMeeting(actor, id);
+  }
+
+  /** Manda ao paciente, pelo WhatsApp do sistema, o link da sala ou um lembrete (botões do agendamento). */
+  async sendWhatsApp(actor: AuthUser, id: string, what: 'meeting-link' | 'reminder'): Promise<SendNowResult> {
+    const appointment = await this.prisma.appointment.findFirst({ where: { id, clinicId: actor.clinicId }, select: { id: true, professionalId: true } });
+    if (!appointment) throw new NotFoundException('Agendamento não encontrado');
+    this.assertCanActFor(actor, appointment.professionalId);
+    const result = what === 'meeting-link' ? await this.whatsapp.sendMeetingLink(id) : await this.whatsapp.sendReminderNow(id);
+    if (result.sent) {
+      const action = what === 'meeting-link' ? 'WHATSAPP_MEETING_LINK_SENT' : 'WHATSAPP_REMINDER_SENT';
+      await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action, entity: 'Appointment', entityId: id });
+    }
+    return result;
   }
 
   // ---------- regras ----------

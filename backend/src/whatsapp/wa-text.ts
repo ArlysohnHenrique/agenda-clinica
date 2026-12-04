@@ -113,6 +113,7 @@ export function templateValues(ctx: MessageContext, options: 'full' | 'short' = 
     data: ctx.when?.date ?? '',
     hora: ctx.when?.time ?? '',
     link_sala: ctx.meetingUrl ? `Sessão online. Link da sala:\n${ctx.meetingUrl}` : '',
+    link_meet: ctx.meetingUrl ?? '',
     opcoes: ctx.askConfirmation ? (options === 'full' ? OPTIONS_24H : OPTIONS_2H) : '',
     proximas_sessoes: ctx.moreInSeries ? `Também ficaram marcadas as próximas ${ctx.moreInSeries} sessões, no mesmo horário.` : '',
     contato: phone ? `Para falar com a clínica: ${phone}` : '',

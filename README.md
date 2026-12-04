@@ -36,7 +36,7 @@ projeto/
 | **Pagamento online** | Botão **Cobrar pelo WhatsApp** no atendimento: o paciente paga por **PIX ou cartão** (Mercado Pago), a receita e a taxa entram sozinhas no financeiro e o atendimento passa de *A receber* para *Pago*; repasse opcional da taxa ao paciente |
 | **Agendamento online** | Página pública `/agendar/<endereço>` em que o paciente escolhe profissional, dia e horário livre, com consentimento LGPD e proteção contra robôs |
 | **Horários** | Grade semanal de atendimento por profissional (base do agendamento online) |
-| **WhatsApp** | Botão com mensagem pronta (envio manual) e **mensagens automáticas** pelo WhatsApp próprio do sistema (QR Code, sem custo por mensagem): confirmação do agendamento, lembretes 24h e 2h antes, aviso de cancelamento ou mudança de horário, **cobrança automática** (link de pagamento) e parabéns no aniversário, com **textos editáveis** no painel da plataforma. O paciente responde **1** (confirma), **2** (cancela) ou **3** (pede para remarcar) e a agenda muda sozinha. Alternativa: API oficial da Meta (um lembrete, pago por mensagem) |
+| **WhatsApp** | **Mensagens** pelo WhatsApp próprio do sistema (QR Code, sem custo por mensagem): confirmação do agendamento, lembretes 24h e 2h antes, aviso de cancelamento ou mudança de horário, **cobrança automática** (link de pagamento) e parabéns no aniversário, com **textos editáveis** no painel da plataforma. O paciente responde **1** (confirma), **2** (cancela) ou **3** (pede para remarcar) e a agenda muda sozinha. Alternativa: API oficial da Meta (um lembrete, pago por mensagem) |
 | **Google Agenda** | Link de calendário por profissional para assinar no Google Agenda, Outlook ou iPhone |
 | **LGPD** | Consentimento registrado com data, autorização de WhatsApp, exportação dos dados do paciente, anonimização e retenção automática de registros técnicos |
 | **Qualidade** | 53 testes unitários, teste de ponta a ponta das regras de segurança e CI no GitHub Actions |
@@ -165,7 +165,7 @@ Regras atuais: antecedência mínima de 2 horas e até 60 dias à frente (consta
 
 ### Lembretes automáticos por WhatsApp
 
-Sem configuração nenhuma, cada agendamento tem o botão **Enviar lembrete no WhatsApp**, que abre o WhatsApp com a mensagem pronta (envio manual e gratuito).
+Nada abre o WhatsApp de quem usa o sistema: tudo sai pelo WhatsApp do sistema, inclusive os botões do agendamento (**Enviar lembrete pelo WhatsApp**, **Enviar link pelo WhatsApp** da sala do Meet e **Cobrar pelo WhatsApp**). Quando não dá para enviar (WhatsApp desconectado, paciente não autorizou, plano Gratuito), a tela mostra o motivo e permite copiar o link.
 
 #### WhatsApp próprio do sistema (recomendado, sem custo por mensagem)
 
@@ -180,7 +180,7 @@ Como funciona:
 - **Lembrete 24h antes** com as opções 1/2/3 (só se ainda não confirmou) e **lembrete 2h antes**, com o link do Meet na sessão online. Remarcou: os lembretes do novo horário saem de novo.
 - **Respostas:** 1 confirma, 2 cancela (a sala do Meet é apagada) e 3 marca "Pediu para remarcar" (↻ na agenda); o paciente recebe a confirmação. Qualquer outro texto recebe, no máximo uma vez por dia, o aviso de que a conversa é automática e o WhatsApp do profissional.
 - **Aniversário** a partir das 9h no fuso da clínica (desligado por padrão).
-- **Cobrança:** ao marcar "enviar cobrança" (ou clicar em **Cobrar pelo WhatsApp**), o próprio sistema manda o link de pagamento com os valores do PIX e do cartão. Se não der (paciente não autorizou, WhatsApp desconectado, plano Gratuito), a tela mostra o motivo e o botão **Enviar pelo meu WhatsApp**, que abre a mensagem pronta como antes.
+- **Envio na hora pelos botões:** cobrança (link de pagamento com os valores do PIX e do cartão), link da sala do Meet e lembrete (texto do lembrete de 24h, com as opções 1/2/3 se ainda não confirmou). Não dependem das mensagens automáticas ligadas na clínica, mas exigem plano pago e paciente que autorizou. Se não der, a tela mostra o motivo e oferece copiar o link.
 - **Textos editáveis:** no **Painel da plataforma → WhatsApp → Textos das mensagens**, cada mensagem (inclusive as respostas ao 1/2/3 e o aviso de conversa automática) tem até 3 versões, com campos como `{nome}`, `{dia}`, `{hora}` e `{link_sala}` e prévia ao vivo. O sistema sorteia uma versão a cada envio. Campos obrigatórios: `{opcoes}` no lembrete de 24h e `{link_pagamento}` na cobrança. **Restaurar padrão** volta ao texto original.
 - Fila no banco (`WhatsAppMessage`): tudo é conferido de novo na hora do envio; envios com intervalo de 6 a 15 s, "digitando…" antes e textos variados. Avisos presos com o WhatsApp desconectado expiram em 12 h. Histórico guardado por 90 dias.
 - Só nos planos pagos, só para pacientes que autorizaram e com a clínica com os lembretes ligados.

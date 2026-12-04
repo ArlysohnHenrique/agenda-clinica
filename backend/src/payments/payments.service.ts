@@ -29,7 +29,7 @@ import {
 import { UpdatePaymentSettingsDto } from './payments.dto';
 import { SettingsService } from '../settings/settings.service';
 import { LimitsService } from '../billing/limits.service';
-import { PaymentSendResult, WaOutboxService } from '../whatsapp/wa-outbox.service';
+import { SendNowResult, WaOutboxService } from '../whatsapp/wa-outbox.service';
 
 const LINK_DAYS = 30;
 /** Tempo para concluir a autorização no Mercado Pago depois de clicar em "Conectar". */
@@ -59,7 +59,7 @@ export interface PaymentLinkView {
   pixCents: number;
   cardCents: number;
   /** Só quando pediram o envio: se foi pelo WhatsApp do sistema (senão a equipe envia pelo próprio WhatsApp). */
-  whatsapp?: PaymentSendResult;
+  whatsapp?: SendNowResult;
 }
 
 /** O que a página pública /pagar/<token> mostra ao paciente (sem dados sensíveis). */

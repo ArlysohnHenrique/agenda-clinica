@@ -1,32 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { format, isToday } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
-import { Video } from 'lucide-react';
+import { Copy, Video } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { api, ApiError } from '@/lib/api';
-import { whatsappLinks } from '@/lib/format';
 import { queryKeys } from '@/lib/queries';
 import type { Appointment } from '@/types';
-
-/** Mensagem enviada ao paciente com o link da sala do atendimento. */
-export function videoCallMessage(appointment: Appointment, meetingUrl: string): string {
-  const start = new Date(appointment.startsAt);
-  const when = isToday(start) ? `hoje às ${format(start, 'HH:mm')}` : format(start, "EEEE, dd/MM 'às' HH:mm", { locale: ptBR });
-  const firstName = appointment.patient.name.split(' ')[0];
-  return (
-    `Olá, ${firstName}! Seu atendimento por videochamada com ${appointment.professional.name} é ${when}.\n\n` +
-    `Para entrar, acesse: ${meetingUrl}\n\n` +
-    'Ao abrir, clique em "Pedir para participar" e aguarde: você será admitido(a) na sala.'
-  );
-}
+import { showSendResult, type SendNowResult } from '@/features/whatsapp/sendResult';
 
 /**
  * Ações de um atendimento por videochamada:
  * 1) criar a sala do Google Meet exclusiva deste atendimento;
- * 2) mandar o link ao paciente pelo WhatsApp (abre o aplicativo com a mensagem pronta; quem envia é o profissional).
+ * 2) mandar o link ao paciente pelo WhatsApp do sistema (o texto é o da mensagem "Link da sala do Meet" do painel).
  */
 export function VideoCallActions({ appointment, compact = false }: { appointment: Appointment; compact?: boolean }) {
   const { user } = useAuth();
@@ -49,6 +35,18 @@ export function VideoCallActions({ appointment, compact = false }: { appointment
     },
   });
 
+  const sendLink = useMutation({
+    mutationFn: () => api.post<SendNowResult>(`/appointments/${appointment.id}/whatsapp/meeting-link`),
+    onSuccess: (result) =>
+      showSendResult(result, {
+        success: 'Link da sala enviado pelo WhatsApp',
+        description: `${appointment.patient.name.split(' ')[0]} recebeu o link da sessão online.`,
+        failure: 'O link da sala não foi enviado',
+        copy: meetingUrl ? { label: 'Copiar link', text: meetingUrl } : undefined,
+      }),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível enviar o link'),
+  });
+
   if (!meetingUrl) {
     return (
       <div className={compact ? 'space-y-2' : 'flex flex-wrap items-center gap-2'}>
@@ -60,26 +58,19 @@ export function VideoCallActions({ appointment, compact = false }: { appointment
     );
   }
 
-  const links = appointment.patient.phone ? whatsappLinks(appointment.patient.phone, videoCallMessage(appointment, meetingUrl)) : null;
-
   return (
     <div className={compact ? 'space-y-2' : 'flex flex-wrap items-center gap-2'}>
-      {links ? (
-        <a
-          href={links.app}
-          className={`inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 ${compact ? 'w-full' : ''}`}
-        >
-          <Video className="size-4" /> Enviar link pelo WhatsApp
-        </a>
-      ) : (
-        <p className="text-xs text-slate-500">Paciente sem telefone válido para WhatsApp. Link da sala: {meetingUrl}</p>
-      )}
+      <Button onClick={() => sendLink.mutate()} loading={sendLink.isPending} className={compact ? 'w-full' : undefined}>
+        <Video className="size-4" /> Enviar link pelo WhatsApp
+      </Button>
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-        {links && (
-          <a href={links.web} target="_blank" rel="noopener noreferrer" className="font-medium text-slate-500 underline hover:text-slate-700">
-            Usar WhatsApp Web
-          </a>
-        )}
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 font-medium text-slate-500 underline hover:text-slate-700"
+          onClick={() => void navigator.clipboard.writeText(meetingUrl).then(() => toast.success('Link da sala copiado'))}
+        >
+          <Copy className="size-3.5" /> Copiar link
+        </button>
         <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-700 underline">
           {isOwnAppointment ? 'Entrar na sala' : 'Abrir sala'}
         </a>
