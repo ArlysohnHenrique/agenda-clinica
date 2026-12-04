@@ -21,6 +21,7 @@ import {
   revokeToken,
   updateEventTimes,
 } from './google.client';
+import { SettingsService } from '../settings/settings.service';
 
 /** Tempo para o profissional concluir o login no Google depois de clicar em "Conectar". */
 const STATE_TTL_MS = 10 * 60_000;
@@ -62,6 +63,7 @@ export class GoogleService {
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
     private readonly demo: DemoService,
+    private readonly settings: SettingsService,
   ) {
     // Chave própria para os tokens do Google, derivada da chave do prontuário (HKDF).
     const recordsKeyBase64: string = config.get('RECORDS_ENCRYPTION_KEY', { infer: true });
@@ -69,10 +71,10 @@ export class GoogleService {
   }
 
   get oauthConfig(): GoogleOAuthConfig | null {
-    const clientId = this.config.get('GOOGLE_CLIENT_ID', { infer: true });
-    const clientSecret = this.config.get('GOOGLE_CLIENT_SECRET', { infer: true });
+    const clientId = this.settings.get('GOOGLE_CLIENT_ID', { infer: true });
+    const clientSecret = this.settings.get('GOOGLE_CLIENT_SECRET', { infer: true });
     if (!clientId || !clientSecret) return null;
-    const redirectUri = this.config.get('GOOGLE_REDIRECT_URI', { infer: true }) ?? `${this.config.get('PUBLIC_API_URL', { infer: true })}/google/callback`;
+    const redirectUri = this.settings.get('GOOGLE_REDIRECT_URI', { infer: true }) ?? `${this.config.get('PUBLIC_API_URL', { infer: true })}/google/callback`;
     return { clientId, clientSecret, redirectUri };
   }
 

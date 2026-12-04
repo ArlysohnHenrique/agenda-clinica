@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Building2, CalendarDays, LayoutDashboard, LogOut, Menu, Settings, Stethoscope, Users, UsersRound, Wallet, X } from 'lucide-react';
+import { Building2, CalendarDays, LayoutDashboard, LogOut, Menu, Settings, ShieldCheck, Stethoscope, Users, UsersRound, Wallet, X } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
@@ -12,6 +12,8 @@ interface NavItem {
   label: string;
   icon: typeof CalendarDays;
   roles?: Role[];
+  /** Só para administradores da plataforma. */
+  platform?: boolean;
 }
 
 const NAV: NavItem[] = [
@@ -22,6 +24,7 @@ const NAV: NavItem[] = [
   { to: '/equipe', label: 'Equipe', icon: Users, roles: ['ADMIN'] },
   { to: '/clinica', label: 'Clínica', icon: Building2, roles: ['ADMIN'] },
   { to: '/configuracoes', label: 'Minha conta', icon: Settings },
+  { to: '/plataforma', label: 'Plataforma', icon: ShieldCheck, platform: true },
 ];
 
 export function AppLayout() {
@@ -29,7 +32,7 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   if (!user) return null;
 
-  const items = NAV.filter((item) => !item.roles || hasRole(...item.roles));
+  const items = NAV.filter((item) => (!item.roles || hasRole(...item.roles)) && (!item.platform || user.platformAdmin));
 
   const sidebar = (
     <div className="flex h-full flex-col">

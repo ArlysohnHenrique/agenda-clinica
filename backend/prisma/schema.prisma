@@ -46,31 +46,37 @@ enum PaymentMethod {
 }
 
 model Clinic {
-  id                    String    @id @default(uuid()) @db.Uuid
-  name                  String    @db.VarChar(120)
+  id                    String        @id @default(uuid()) @db.Uuid
+  name                  String        @db.VarChar(120)
   // Fuso usado para horários de atendimento e agendamento online
-  timezone              String    @default("America/Sao_Paulo") @db.VarChar(64)
+  timezone              String        @default("America/Sao_Paulo") @db.VarChar(64)
   // Endereço da página pública de agendamento: /agendar/<slug>
-  slug                  String?   @unique @db.VarChar(60)
-  onlineBookingEnabled  Boolean   @default(false)
-  remindersEnabled      Boolean   @default(false)
+  slug                  String?       @unique @db.VarChar(60)
+  onlineBookingEnabled  Boolean       @default(false)
+  remindersEnabled      Boolean       @default(false)
   // Pagamentos online (Mercado Pago). Token e segredo criptografados (AES-256-GCM).
   mpAccessTokenEnc      String?
   mpWebhookSecretEnc    String?
-  mpAccountName         String?   @db.VarChar(120)
+  mpAccountName         String?       @db.VarChar(120)
   // Conectado pelo botão (OAuth): renovação automática antes de vencer (180 dias)
   mpRefreshTokenEnc     String?
   mpTokenExpiresAt      DateTime?
   // Conexão em andamento: hash do "state" (uso único, 10 minutos) e quem clicou
-  mpOAuthStateHash      String?   @unique @db.VarChar(64)
+  mpOAuthStateHash      String?       @unique @db.VarChar(64)
   mpOAuthStateExpiresAt DateTime?
-  mpOAuthStateUserId    String?   @db.Uuid
+  mpOAuthStateUserId    String?       @db.Uuid
   // Repassa a taxa do intermediador ao paciente (o valor é calculado para a clínica receber o preço cheio)
-  paymentsPassFees      Boolean   @default(true)
-  pixFeeBps             Int       @default(99) // 0,99%
-  cardFeeBps            Int       @default(498) // 4,98%
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  paymentsPassFees      Boolean       @default(true)
+  pixFeeBps             Int           @default(99) // 0,99%
+  cardFeeBps            Int           @default(498) // 4,98%
+  // Plano contratado (definido no painel da plataforma; ativação automática pelo pagamento virá depois).
+  // Sem vencimento: vale até alguém mudar. Vencido: o sistema trata como Gratuito.
+  plan                  Plan          @default(FREE)
+  planCycle             BillingCycle?
+  planExpiresAt         DateTime?
+  planUpdatedAt         DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
 
   users            User[]
   patients         Patient[]
@@ -129,6 +135,11 @@ model User {
   emailVerifiedAt           DateTime?
   emailTokenHash            String?   @unique @db.VarChar(64)
   emailTokenExpiresAt       DateTime?
+  // Verificação em duas etapas (painel da plataforma): segredo TOTP criptografado e o último
+  // intervalo de 30 s aceito (o mesmo código não vale duas vezes).
+  totpSecretEnc             String?
+  totpEnabledAt             DateTime?
+  totpLastStep              Int?
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
@@ -160,17 +171,19 @@ model Availability {
 
 // Sessão de login (refresh token). Guardamos apenas o hash do token.
 model Session {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  tokenHash String    @unique
-  expiresAt DateTime
+  id                 String    @id @default(uuid()) @db.Uuid
+  userId             String    @db.Uuid
+  tokenHash          String    @unique
+  expiresAt          DateTime
   // Substituída por uma sessão nova na renovação do token
-  rotatedAt DateTime?
+  rotatedAt          DateTime?
   // Encerrada de vez (logout, troca de senha, usuário desativado, suspeita de roubo)
-  revokedAt DateTime?
-  userAgent String?   @db.VarChar(255)
-  ip        String?   @db.VarChar(64)
-  createdAt DateTime  @default(now())
+  revokedAt          DateTime?
+  // Painel da plataforma liberado (código 2FA conferido) nesta sessão, por tempo limitado
+  platformVerifiedAt DateTime?
+  userAgent          String?   @db.VarChar(255)
+  ip                 String?   @db.VarChar(64)
+  createdAt          DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -260,14 +273,14 @@ enum RecordKind {
 }
 
 model ClinicalRecord {
-  id            String   @id @default(uuid()) @db.Uuid
+  id            String     @id @default(uuid()) @db.Uuid
   kind          RecordKind @default(NOTE)
-  clinicId      String   @db.Uuid
-  patientId     String   @db.Uuid
-  authorId      String   @db.Uuid
-  appointmentId String?  @db.Uuid
+  clinicId      String     @db.Uuid
+  patientId     String     @db.Uuid
+  authorId      String     @db.Uuid
+  appointmentId String?    @db.Uuid
   contentEnc    String
-  createdAt     DateTime @default(now())
+  createdAt     DateTime   @default(now())
 
   clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Restrict)
   patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
@@ -353,4 +366,38 @@ model Payment {
   appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
 
   @@index([appointmentId])
+}
+
+enum Plan {
+  FREE
+  PROFESSIONAL
+  CLINIC
+}
+
+enum BillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+// Configuração do sistema alterada pelo painel da plataforma. Sobrepõe a variável de mesmo nome do Railway.
+// O valor fica sempre criptografado (AES-256-GCM); o painel nunca devolve segredos inteiros.
+model PlatformSetting {
+  key         String   @id @db.VarChar(60)
+  valueEnc    String
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+}
+
+// Trilha do painel da plataforma: quem da administração fez o quê (nunca guarda valores de chaves).
+model PlatformAuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
+  email     String   @db.VarChar(254)
+  action    String   @db.VarChar(60)
+  target    String?  @db.VarChar(120)
+  detail    String?  @db.VarChar(500)
+  ip        String?  @db.VarChar(64)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }

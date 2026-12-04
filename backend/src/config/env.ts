@@ -13,7 +13,7 @@ const optionalString = z
  * Valida as variáveis de ambiente na inicialização.
  * Se algo estiver faltando ou inseguro, a API nem sobe.
  */
-const envSchema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().url(),
@@ -74,6 +74,16 @@ const envSchema = z.object({
     .optional()
     .transform((v) => (v ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),
 
+  // Painel da plataforma: e-mails de quem administra o sistema (separados por vírgula). Só pode ser
+  // mudado aqui (no Railway), nunca pelo próprio painel. Vazio: o painel fica desligado.
+  PLATFORM_ADMIN_EMAILS: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),
+
+  // Mercado Pago da plataforma (conta de quem vende o sistema): cobrança das assinaturas.
+  PLATFORM_MP_ACCESS_TOKEN: optionalString,
+
   // Retenção: por quantos dias manter a trilha de auditoria.
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(180).default(1825),
 });
@@ -87,6 +97,12 @@ export function validateEnv(config: Record<string, unknown>): Env {
     throw new Error(`Variáveis de ambiente inválidas:\n${issues}`);
   }
   const env = parsed.data;
+  checkEnvConsistency(env);
+  return env;
+}
+
+/** Regras entre variáveis (pares obrigatórios, formatos). Usada também ao salvar pelo painel da plataforma. */
+export function checkEnvConsistency(env: Env): void {
   if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
     throw new Error('JWT_ACCESS_SECRET e JWT_REFRESH_SECRET devem ser diferentes');
   }
@@ -114,5 +130,4 @@ export function validateEnv(config: Record<string, unknown>): Env {
   if (env.MERCADOPAGO_REDIRECT_URI && !/^https?:\/\//.test(env.MERCADOPAGO_REDIRECT_URI)) {
     throw new Error('MERCADOPAGO_REDIRECT_URI precisa ser um endereço completo (https://...)');
   }
-  return env;
 }

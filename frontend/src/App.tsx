@@ -12,6 +12,7 @@ import { LoginPage } from './pages/LoginPage';
 import { PatientDetailPage } from './pages/PatientDetailPage';
 import { PatientDocumentPage } from './pages/PatientDocumentPage';
 import { PatientsPage } from './pages/PatientsPage';
+import { PlatformPage } from './pages/PlatformPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
 import { PublicPaymentPage } from './pages/PublicPaymentPage';
 import { ReceiptPage } from './pages/ReceiptPage';
@@ -44,6 +45,8 @@ function PrivateApp() {
         <Route path="/confirmar-email" element={<ConfirmEmailPage />} />
 
         <Route element={<RequireAuth />}>
+          {/* Painel da plataforma: o servidor confere a lista de administradores e o 2FA. */}
+          <Route path="/plataforma" element={<PlatformPage />} />
           <Route element={<RequireRole roles={['ADMIN', 'RECEPTIONIST']} />}>
             <Route path="/recibo/:id" element={<ReceiptPage />} />
           </Route>

@@ -74,7 +74,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    request.user = { id: user.id, clinicId: user.clinicId, role: user.role };
+    request.user = { id: user.id, clinicId: user.clinicId, role: user.role, sessionId: payload.sid };
     return true;
   }
 }

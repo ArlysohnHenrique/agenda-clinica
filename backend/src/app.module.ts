@@ -26,6 +26,8 @@ import { PaymentsModule } from './payments/payments.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RecordsModule } from './records/records.module';
 import { RemindersModule } from './reminders/reminders.module';
+import { SettingsModule } from './settings/settings.module';
+import { PlatformModule } from './platform/platform.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -36,6 +38,7 @@ import { UsersModule } from './users/users.module';
     JwtModule.register({ global: true }),
     ScheduleModule.forRoot(),
     PrismaModule,
+    SettingsModule,
     AuditModule,
     AuthModule,
     UsersModule,
@@ -53,6 +56,7 @@ import { UsersModule } from './users/users.module';
     DemoModule,
     EmailModule,
     PaymentsModule,
+    PlatformModule,
   ],
   controllers: [HealthController],
   providers: [

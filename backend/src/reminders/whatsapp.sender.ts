@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Env } from '../config/env';
+import { SettingsService } from '../settings/settings.service';
 
 export interface ReminderMessage {
   /** Telefone no formato internacional, só dígitos (ex.: 5511987654321). */
@@ -17,7 +16,8 @@ export interface ReminderMessage {
 export class WhatsAppSender {
   private readonly logger = new Logger(WhatsAppSender.name);
 
-  constructor(private readonly config: ConfigService<Env, true>) {}
+  /** Configurações lidas a cada uso: podem ser mudadas pelo painel da plataforma. */
+  constructor(private readonly config: SettingsService) {}
 
   get enabled(): boolean {
     return this.config.get('WHATSAPP_PROVIDER', { infer: true }) === 'meta';

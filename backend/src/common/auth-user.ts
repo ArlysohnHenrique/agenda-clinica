@@ -5,6 +5,8 @@ export interface AuthUser {
   id: string;
   clinicId: string;
   role: Role;
+  /** Sessão de login (usada pelo painel da plataforma para a liberação por 2FA). */
+  sessionId?: string;
 }
 
 /** Conteúdo do token de acesso. */

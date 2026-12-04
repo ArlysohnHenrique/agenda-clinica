@@ -224,6 +224,18 @@ Sem configuração, o cadastro entra direto, como antes. Para pedir a confirmaç
 
 Para desenvolver sem enviar nada, use `EMAIL_PROVIDER=log`: o e-mail, com o link, aparece no log da API. Remetentes gratuitos (Gmail, Outlook) sem domínio próprio podem cair no spam; com um domínio, autentique-o na Brevo (SPF e DKIM) e use um remetente dele.
 
+## Painel da plataforma (/plataforma)
+
+Área só para quem administra o sistema (não para as clínicas):
+
+- **Acesso:** e-mails da variável `PLATFORM_ADMIN_EMAILS` (separados por vírgula, definida só no Railway) **e** o código de um app autenticador (Google Authenticator, Microsoft Authenticator, Authy). No primeiro acesso, o painel mostra um QR code para ativar. Depois do código, fica liberado por 30 minutos. Quem não está na lista nem vê o painel.
+- **Visão geral:** clínicas, contas, pacientes (só a contagem), atendimentos, pagamentos online, planos, novas clínicas por mês e uso dos recursos. A clínica de demonstração não entra nos números.
+- **Clínicas e planos:** busca por nome, endereço ou e-mail; detalhe com usuários (último acesso, bloqueios, e-mail confirmado) e números; troca do plano (Gratuito, Profissional, Clínica), com ciclo mensal ou anual e data de vencimento.
+- **Configurações:** chaves do Google, Mercado Pago (inclusive o Access Token da plataforma, para as assinaturas), Brevo e WhatsApp, contas de demonstração e retenção da auditoria. O valor salvo no painel vale no lugar da variável do Railway, na hora, criptografado no banco; segredos nunca aparecem inteiros. Chaves centrais (banco, login, criptografia do prontuário, a própria lista de administradores) só mudam no Railway.
+- **Governança:** senhas erradas, contas bloqueadas, suspeitas de sessão roubada, consentimento LGPD, exportações e anonimizações, retenção da auditoria, administradores com 2FA (um pode redefinir o do outro) e a trilha de tudo o que foi feito no painel.
+
+O painel nunca mostra nome, CPF, contato ou prontuário de pacientes.
+
 ## LGPD: o que o sistema faz e o que depende da clínica
 
 O sistema oferece:

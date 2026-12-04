@@ -51,7 +51,8 @@ const publicUserSelect = {
   clinic: { select: { id: true, name: true } },
 } satisfies Prisma.UserSelect;
 
-export type PublicUser = Prisma.UserGetPayload<{ select: typeof publicUserSelect }>;
+/** Usuário devolvido ao site. platformAdmin: mostra o atalho do painel da plataforma (o acesso é conferido no servidor). */
+export type PublicUser = Prisma.UserGetPayload<{ select: typeof publicUserSelect }> & { platformAdmin: boolean };
 
 @Injectable()
 export class AuthService {
@@ -254,7 +255,8 @@ export class AuthService {
     });
     if (count === 0) throw new RefreshRaceException();
 
-    return this.issueTokens(session.user.id, session.user.clinicId, meta);
+    // A liberação do painel da plataforma (2FA) acompanha a sessão renovada até o prazo original.
+    return this.issueTokens(session.user.id, session.user.clinicId, meta, session.platformVerifiedAt);
   }
 
   /** Encerra a sessão atual. Também invalida o token de acesso dela (ver AuthGuard). */
@@ -267,7 +269,9 @@ export class AuthService {
   }
 
   async me(userId: string): Promise<PublicUser> {
-    return this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: publicUserSelect });
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: publicUserSelect });
+    const admins = this.config.get('PLATFORM_ADMIN_EMAILS', { infer: true });
+    return { ...user, platformAdmin: admins.includes(user.email.toLowerCase()) };
   }
 
   async revokeAllSessions(userId: string): Promise<void> {
@@ -277,7 +281,7 @@ export class AuthService {
     });
   }
 
-  private async issueTokens(userId: string, clinicId: string, meta: RequestMeta): Promise<IssuedTokens> {
+  private async issueTokens(userId: string, clinicId: string, meta: RequestMeta, platformVerifiedAt?: Date | null): Promise<IssuedTokens> {
     const accessMinutes = this.config.get('ACCESS_TOKEN_TTL_MINUTES', { infer: true });
     const refreshDays = this.config.get('REFRESH_TOKEN_TTL_DAYS', { infer: true });
     const accessMaxAgeMs = accessMinutes * 60_000;
@@ -292,6 +296,7 @@ export class AuthService {
         expiresAt: new Date(Date.now() + refreshMaxAgeMs),
         ip: meta.ip?.slice(0, 64),
         userAgent: meta.userAgent?.slice(0, 255),
+        platformVerifiedAt: platformVerifiedAt ?? null,
       },
       select: { id: true },
     });

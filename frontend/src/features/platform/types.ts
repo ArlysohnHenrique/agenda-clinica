@@ -1,0 +1,186 @@
+export type Plan = 'FREE' | 'PROFESSIONAL' | 'CLINIC';
+export type BillingCycle = 'MONTHLY' | 'ANNUAL';
+
+export const PLAN_LABEL: Record<Plan, string> = { FREE: 'Gratuito', PROFESSIONAL: 'Profissional', CLINIC: 'Clínica' };
+export const PLAN_STYLE: Record<Plan, string> = {
+  FREE: 'bg-slate-100 text-slate-700',
+  PROFESSIONAL: 'bg-brand-50 text-brand-700',
+  CLINIC: 'bg-indigo-50 text-indigo-700',
+};
+export const CYCLE_LABEL: Record<BillingCycle, string> = { MONTHLY: 'Mensal', ANNUAL: 'Anual' };
+
+export interface PlatformStatus {
+  name: string;
+  email: string;
+  totpEnabled: boolean;
+  unlockedUntil: string | null;
+}
+
+export interface Overview {
+  clinics: number;
+  clinicsLast30: number;
+  activeClinicsLast30: number;
+  users: number;
+  professionals: number;
+  patients: number;
+  appointments: number;
+  appointmentsLast30: number;
+  onlineBookingsLast30: number;
+  plans: { plan: Plan; clinics: number }[];
+  plansExpiringIn7Days: number;
+  payments: { last30: { count: number; cents: number }; total: { count: number; cents: number } };
+  integrations: { mercadoPago: number; google: number; onlineBooking: number; reminders: number };
+  signupsByMonth: { month: string; clinics: number }[];
+  demoClinicsHidden: number;
+}
+
+export interface ClinicRow {
+  id: string;
+  name: string;
+  slug: string | null;
+  createdAt: string;
+  plan: Plan;
+  planCycle: BillingCycle | null;
+  planExpiresAt: string | null;
+  planExpired: boolean;
+  owner: { name: string; email: string } | null;
+  demo: boolean;
+  users: number;
+  patients: number;
+  appointments: number;
+  appointmentsLast30: number;
+  lastLoginAt: string | null;
+}
+
+export interface ClinicDetail {
+  id: string;
+  name: string;
+  slug: string | null;
+  timezone: string;
+  createdAt: string;
+  plan: Plan;
+  planCycle: BillingCycle | null;
+  planExpiresAt: string | null;
+  planUpdatedAt: string | null;
+  onlineBookingEnabled: boolean;
+  remindersEnabled: boolean;
+  mpAccountName: string | null;
+  mercadoPagoConnected: boolean;
+  demo: boolean;
+  users: {
+    id: string;
+    name: string;
+    email: string;
+    role: 'ADMIN' | 'PROFESSIONAL' | 'RECEPTIONIST';
+    active: boolean;
+    createdAt: string;
+    emailVerifiedAt: string | null;
+    googleConnectedAt: string | null;
+    locked: boolean;
+    lastLoginAt: string | null;
+  }[];
+  counts: {
+    patients: number;
+    patientsWithoutConsent: number;
+    patientsAnonymized: number;
+    appointments: number;
+    appointmentsLast30: number;
+    records: number;
+    financialEntries: number;
+    paymentsPaid: number;
+    paymentsPaidCents: number;
+  };
+}
+
+export type SettingGroup = 'google' | 'mercadopago' | 'email' | 'whatsapp' | 'system';
+
+export interface SettingView {
+  key: string;
+  group: SettingGroup;
+  label: string;
+  help?: string;
+  secret?: boolean;
+  options?: string[];
+  source: 'panel' | 'railway' | 'none';
+  display: string | null;
+  updatedAt: string | null;
+}
+
+export interface SettingsResponse {
+  editable: SettingView[];
+  locked: { key: string; label: string; configured: boolean }[];
+}
+
+export interface Governance {
+  security: {
+    failedLogins24h: number;
+    failedLogins7d: number;
+    lockedAccounts: number;
+    sessionTheftSuspected30d: number;
+    unverifiedAccounts: number;
+    activeSessions: number;
+  };
+  lgpd: {
+    patients: number;
+    patientsWithoutConsent: number;
+    patientsAnonymized: number;
+    exportsLast30: number;
+    exportsTotal: number;
+    anonymizationsLast30: number;
+    encryptedRecords: number;
+    auditRetentionDays: number;
+    auditEntries: number;
+    oldestAuditAt: string | null;
+  };
+  admins: {
+    email: string;
+    userId: string | null;
+    name: string | null;
+    hasAccount: boolean;
+    active: boolean;
+    totpEnabled: boolean;
+    lastAccessAt: string | null;
+  }[];
+}
+
+export interface PlatformAuditEntry {
+  id: string;
+  email: string;
+  action: string;
+  target: string | null;
+  detail: string | null;
+  ip: string | null;
+  createdAt: string;
+}
+
+export const AUDIT_ACTION_LABEL: Record<string, string> = {
+  ENABLE_2FA: 'Ativou a verificação em duas etapas',
+  ENABLE_2FA_FAILED: 'Errou o código ao ativar o 2FA',
+  UNLOCK: 'Entrou no painel',
+  UNLOCK_FAILED: 'Errou o código de acesso',
+  LOCK: 'Bloqueou o painel',
+  RESET_2FA: 'Redefiniu o 2FA de outro administrador',
+  VIEW_CLINIC: 'Abriu os detalhes de uma clínica',
+  CHANGE_PLAN: 'Mudou o plano',
+  UPDATE_SETTINGS: 'Mudou configurações',
+};
+
+export const platformKeys = {
+  status: ['platform', 'status'] as const,
+  overview: ['platform', 'overview'] as const,
+  clinics: (q: string, plan: string) => ['platform', 'clinics', q, plan] as const,
+  clinic: (id: string) => ['platform', 'clinic', id] as const,
+  settings: ['platform', 'settings'] as const,
+  governance: ['platform', 'governance'] as const,
+  audit: ['platform', 'audit'] as const,
+};
+
+export function formatDateTime(iso: string | null): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+export function formatDate(iso: string | null): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('pt-BR');
+}

@@ -7,6 +7,7 @@ import { Env } from '../config/env';
 import { DemoService } from '../demo/demo.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateBookingOptionsDto, UpdateClinicDto } from './clinic.dto';
+import { SettingsService } from '../settings/settings.service';
 
 /** Endereços que não podem virar página de clínica. */
 const RESERVED_SLUGS = new Set(['admin', 'api', 'login', 'cadastro', 'agendar', 'app', 'www', 'suporte']);
@@ -49,11 +50,12 @@ export class ClinicService {
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
     private readonly demo: DemoService,
+    private readonly settings: SettingsService,
   ) {}
 
   async get(actor: AuthUser): Promise<ClinicView> {
     const clinic = await this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: clinicSelect });
-    return { ...clinic, whatsappConfigured: this.config.get('WHATSAPP_PROVIDER', { infer: true }) !== 'none' };
+    return { ...clinic, whatsappConfigured: this.settings.get('WHATSAPP_PROVIDER', { infer: true }) !== 'none' };
   }
 
   async update(actor: AuthUser, dto: UpdateClinicDto): Promise<ClinicView> {

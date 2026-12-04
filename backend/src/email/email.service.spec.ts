@@ -1,11 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 import { ServiceUnavailableException } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env';
+import type { SettingsService } from '../settings/settings.service';
 import { EmailService } from './email.service';
 
 function service(env: Partial<Env>, response = new Response('{}', { status: 201 })) {
-  const config = { get: (key: keyof Env) => env[key] } as unknown as ConfigService<Env, true>;
+  const config = { get: (key: keyof Env) => env[key] } as unknown as SettingsService;
   const email = new EmailService(config);
   const calls: { url: string; init: RequestInit }[] = [];
   email.fetchFn = (async (url: string, init: RequestInit) => {

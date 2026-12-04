@@ -1,10 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentStatus } from '@prisma/client';
-import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { toInternationalBR, WhatsAppSender } from './whatsapp.sender';
+import { SettingsService } from '../settings/settings.service';
 
 const BATCH_SIZE = 50;
 
@@ -21,7 +20,7 @@ export class RemindersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sender: WhatsAppSender,
-    private readonly config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
   ) {}
 
   @Cron(CronExpression.EVERY_10_MINUTES)
@@ -30,7 +29,7 @@ export class RemindersService {
     this.running = true;
     try {
       const now = new Date();
-      const until = new Date(now.getTime() + this.config.get('REMINDER_HOURS_BEFORE', { infer: true }) * 3_600_000);
+      const until = new Date(now.getTime() + this.settings.get('REMINDER_HOURS_BEFORE', { infer: true }) * 3_600_000);
 
       const due = await this.prisma.appointment.findMany({
         where: {

@@ -1,8 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
-import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 
 const EXPIRED_SESSION_GRACE_DAYS = 30;
 /** Cadastros nunca confirmados pelo e-mail são apagados depois disso. */
@@ -21,7 +20,7 @@ export class MaintenanceService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
   ) {}
 
   @Cron('15 3 * * *')
@@ -31,7 +30,7 @@ export class MaintenanceService {
       const sessions = await this.prisma.session.deleteMany({
         where: { expiresAt: { lt: new Date(now - EXPIRED_SESSION_GRACE_DAYS * 86_400_000) } },
       });
-      const auditDays = this.config.get('AUDIT_RETENTION_DAYS', { infer: true });
+      const auditDays = this.settings.get('AUDIT_RETENTION_DAYS', { infer: true });
       const audits = await this.prisma.auditLog.deleteMany({ where: { createdAt: { lt: new Date(now - auditDays * 86_400_000) } } });
       const signups = await this.prisma.clinic.deleteMany({
         where: {

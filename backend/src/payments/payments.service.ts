@@ -27,6 +27,7 @@ import {
   refreshTokens,
 } from './mercadopago.client';
 import { UpdatePaymentSettingsDto } from './payments.dto';
+import { SettingsService } from '../settings/settings.service';
 
 const LINK_DAYS = 30;
 /** Tempo para concluir a autorização no Mercado Pago depois de clicar em "Conectar". */
@@ -104,6 +105,7 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
     private readonly demo: DemoService,
+    private readonly settings: SettingsService,
   ) {
     const recordsKeyBase64: string = config.get('RECORDS_ENCRYPTION_KEY', { infer: true });
     this.key = Buffer.from(hkdfSync('sha256', Buffer.from(recordsKeyBase64, 'base64'), Buffer.alloc(0), 'mercadopago-credentials', 32));
@@ -166,11 +168,11 @@ export class PaymentsService {
   // ---------- conexão pelo botão (OAuth) ----------
 
   get oauthConfig(): MpOAuthConfig | null {
-    const clientId = this.config.get('MERCADOPAGO_CLIENT_ID', { infer: true });
-    const clientSecret = this.config.get('MERCADOPAGO_CLIENT_SECRET', { infer: true });
+    const clientId = this.settings.get('MERCADOPAGO_CLIENT_ID', { infer: true });
+    const clientSecret = this.settings.get('MERCADOPAGO_CLIENT_SECRET', { infer: true });
     if (!clientId || !clientSecret) return null;
     const redirectUri =
-      this.config.get('MERCADOPAGO_REDIRECT_URI', { infer: true }) ?? `${this.config.get('PUBLIC_API_URL', { infer: true })}/mercadopago/callback`;
+      this.settings.get('MERCADOPAGO_REDIRECT_URI', { infer: true }) ?? `${this.config.get('PUBLIC_API_URL', { infer: true })}/mercadopago/callback`;
     return { clientId, clientSecret, redirectUri };
   }
 

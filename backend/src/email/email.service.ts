@@ -1,6 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Env } from '../config/env';
+import { SettingsService } from '../settings/settings.service';
 
 export interface EmailMessage {
   to: string;
@@ -25,7 +24,8 @@ export class EmailService {
   /** Nos testes, guarda os e-mails "enviados" no modo log. */
   readonly outbox: EmailMessage[] = [];
 
-  constructor(private readonly config: ConfigService<Env, true>) {}
+  /** Configurações lidas a cada uso: podem ser mudadas pelo painel da plataforma. */
+  constructor(private readonly config: SettingsService) {}
 
   get enabled(): boolean {
     return this.config.get('EMAIL_PROVIDER', { infer: true }) !== 'none';

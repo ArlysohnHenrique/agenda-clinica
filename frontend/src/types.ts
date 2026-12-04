@@ -10,6 +10,8 @@ export interface Me {
   specialty: string | null;
   color: string;
   clinic: { id: string; name: string };
+  /** Mostra o atalho do painel da plataforma (o acesso é conferido no servidor). */
+  platformAdmin?: boolean;
 }
 
 export interface TeamMember {

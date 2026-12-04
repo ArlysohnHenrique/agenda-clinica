@@ -7,6 +7,7 @@ import { hashPassword } from '../auth/password';
 import { encryptText } from '../common/crypto';
 import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 
 const DEMO_SLUG = 'demo-bem-viver';
 const PATIENT_NAMES = [
@@ -43,16 +44,20 @@ function brtDate(date: Date): Date {
 @Injectable()
 export class DemoService {
   private readonly logger = new Logger(DemoService.name);
-  private readonly demoEmails: string[];
   private readonly recordsKey: Buffer;
 
   constructor(
     private readonly prisma: PrismaService,
     config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
   ) {
-    this.demoEmails = config.get('DEMO_EMAILS', { infer: true });
     const keyBase64: string = config.get('RECORDS_ENCRYPTION_KEY', { infer: true });
     this.recordsKey = Buffer.from(keyBase64, 'base64');
+  }
+
+  /** Lida a cada uso: pode ser mudada pelo painel da plataforma. */
+  private get demoEmails(): string[] {
+    return this.settings.get('DEMO_EMAILS');
   }
 
   isDemoEmail(email: string): boolean {
