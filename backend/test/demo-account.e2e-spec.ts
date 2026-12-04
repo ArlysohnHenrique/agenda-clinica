@@ -50,6 +50,29 @@ describe('conta de demonstração pública (e2e)', () => {
     await demo.post('/api/patients').set(H).send({ name: 'Paciente Fictício', consent: true }).expect(201);
   });
 
+  it('visitante não mexe na equipe nem no que aparece na página pública (não dá para tirar a demo do ar)', async () => {
+    // Criar outro administrador e, com ele, desativar a conta demo.
+    const create = await demo
+      .post('/api/users')
+      .set(H)
+      .send({ name: 'Intruso', email: `intruso-${unique}@teste.local`, password: 'senhaDoIntruso123', role: 'ADMIN' })
+      .expect(403);
+    expect(create.body.message).toContain('demonstração');
+    const team = await demo.get('/api/users').expect(200);
+    await demo.patch(`/api/users/${team.body[0].id}`).set(H).send({ name: 'Outro nome' }).expect(403);
+
+    // Nome da clínica, endereço e desligar a página pública.
+    const clinic = await demo.get('/api/clinic').expect(200);
+    await demo.patch('/api/clinic').set(H).send({ name: 'Golpe S.A.' }).expect(403);
+    await demo.patch('/api/clinic').set(H).send({ slug: `outro-${unique}` }).expect(403);
+    await demo.patch('/api/clinic').set(H).send({ onlineBookingEnabled: false }).expect(403);
+    // Reenviar os mesmos valores (o formulário manda tudo) e mexer no resto continua funcionando.
+    await demo.patch('/api/clinic').set(H).send({ name: clinic.body.name, slug: clinic.body.slug, remindersEnabled: true }).expect(200);
+
+    // A especialidade aparece na página pública.
+    await demo.patch('/api/users/me/profile').set(H).send({ specialty: 'Golpista' }).expect(403);
+  });
+
   it('senha errada não bloqueia a conta demo (o login divulgado continua valendo)', async () => {
     const { PrismaClient } = await import('@prisma/client');
     const prisma = new PrismaClient();
@@ -65,9 +88,15 @@ describe('conta de demonstração pública (e2e)', () => {
     expect(user.failedLogins).toBe(0);
   });
 
-  it('outro usuário criado dentro da clínica demo também não conecta o Google', async () => {
+  it('outro usuário da clínica demo também não conecta o Google', async () => {
+    // Visitantes não criam usuários na demo; este vem direto do banco (como a equipe fictícia da recriação).
     const email = `visitante-${unique}@teste.local`;
-    await demo.post('/api/users').set(H).send({ name: 'Visitante', email, role: 'PROFESSIONAL', password: PASSWORD }).expect(201);
+    const { PrismaClient } = await import('@prisma/client');
+    const { hashPassword } = await import('../src/auth/password');
+    const prisma = new PrismaClient();
+    const owner = await prisma.user.findUniqueOrThrow({ where: { email: demoEmail } });
+    await prisma.user.create({ data: { clinicId: owner.clinicId, name: 'Visitante', email, role: 'PROFESSIONAL', passwordHash: await hashPassword(PASSWORD) } });
+    await prisma.$disconnect();
 
     const visitor = request.agent(app.getHttpServer());
     await visitor.post('/api/auth/login').set(H).send({ email, password: PASSWORD }).expect(200);

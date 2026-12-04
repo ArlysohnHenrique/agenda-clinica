@@ -5,6 +5,7 @@ import { Role } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, Roles, SkipCsrf } from '../common/decorators';
+import { OAuthStateCookie } from '../common/oauth-state-cookie';
 import { Env } from '../config/env';
 import { CheckoutDto, UpdatePaymentSettingsDto } from './payments.dto';
 import { PaymentLinkView, PaymentSettingsView, PaymentsService, PublicPaymentView } from './payments.service';
@@ -43,17 +44,23 @@ export class PaymentsController {
 /** Botão "Conectar com Mercado Pago" (OAuth), no mesmo modelo da conexão com o Google. */
 @Controller('mercadopago')
 export class MercadoPagoOAuthController {
+  private readonly stateCookie: OAuthStateCookie;
+
   constructor(
     private readonly payments: PaymentsService,
     private readonly config: ConfigService<Env, true>,
-  ) {}
+  ) {
+    this.stateCookie = new OAuthStateCookie('oauth_mercadopago', () => payments.oauthConfig?.redirectUri, config.get('NODE_ENV', { infer: true }) === 'production');
+  }
 
   /** Devolve o endereço de autorização do Mercado Pago; o frontend leva o administrador até lá. */
   @Roles(Role.ADMIN)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('connect')
-  async connect(@CurrentUser() user: AuthUser): Promise<{ url: string }> {
-    return { url: await this.payments.startConnect(user) };
+  async connect(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response): Promise<{ url: string }> {
+    const { url, state } = await this.payments.startConnect(user);
+    this.stateCookie.set(res, state);
+    return { url };
   }
 
   /** Retorno da autorização: conclui a conexão e volta para Clínica com o resultado. */
@@ -64,9 +71,11 @@ export class MercadoPagoOAuthController {
     @Query('code') code: string | undefined,
     @Query('state') state: string | undefined,
     @Query('error') error: string | undefined,
+    @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
-    const result = await this.payments.handleCallback({ code, state, error });
+    const result = await this.payments.handleCallback({ code, state, error, cookieState: this.stateCookie.read(req) });
+    this.stateCookie.clear(res);
     res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/clinica?mercadopago=${result}`);
   }
 }

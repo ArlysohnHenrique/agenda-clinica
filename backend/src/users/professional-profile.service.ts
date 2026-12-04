@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateProfessionalProfileDto } from './users.dto';
+import { DemoService } from '../demo/demo.service';
 
 export type ImageKind = 'logo' | 'assinatura';
 
@@ -83,6 +84,7 @@ export class ProfessionalProfileService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly demo: DemoService,
   ) {}
 
   /** Qualquer pessoa da clínica pode ler (o recibo da recepção mostra os dados do profissional). */
@@ -94,6 +96,13 @@ export class ProfessionalProfileService {
 
   async update(actor: AuthUser, dto: UpdateProfessionalProfileDto): Promise<ProfessionalProfile> {
     const data = { ...dto, councilType: dto.councilType?.toUpperCase() ?? dto.councilType };
+    // A especialidade aparece na página pública de agendamento: na demo, fica como está.
+    if (dto.specialty !== undefined && (await this.demo.isDemoClinic(actor.clinicId))) {
+      const current = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { specialty: true } });
+      if ((dto.specialty ?? null) !== current.specialty) {
+        throw new ForbiddenException('Na conta de demonstração a especialidade não pode ser alterada (ela aparece na página pública).');
+      }
+    }
     const row = await this.prisma.user.update({ where: { id: actor.id }, data, select: profileSelect });
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE_PROFILE', entity: 'User', entityId: actor.id });
     return toView(row);

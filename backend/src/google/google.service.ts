@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { DemoService } from '../demo/demo.service';
 import { decryptText, encryptText, randomToken, sha256Hex } from '../common/crypto';
+import { sameState } from '../common/oauth-state-cookie';
 import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -83,7 +84,7 @@ export class GoogleService {
   // ---------- conexão da conta ----------
 
   /** Inicia a conexão: guarda o hash de um "state" aleatório e devolve o endereço de login do Google. */
-  async startConnect(actor: AuthUser): Promise<string> {
+  async startConnect(actor: AuthUser): Promise<{ url: string; state: string }> {
     const oauth = this.requireConfig();
     if (actor.role === Role.RECEPTIONIST) throw new ForbiddenException('Só profissionais conectam a conta Google');
     // Na demo pública (qualquer usuário da clínica demo), o Google de um visitante ficaria disponível para os próximos.
@@ -97,7 +98,7 @@ export class GoogleService {
       data: { googleOAuthStateHash: sha256Hex(state), googleOAuthStateExpiresAt: new Date(Date.now() + STATE_TTL_MS) },
       select: { email: true },
     });
-    return buildAuthUrl(oauth, state, user.email);
+    return { url: buildAuthUrl(oauth, state, user.email), state };
   }
 
   /**
@@ -105,7 +106,7 @@ export class GoogleService {
    * não vêm junto: quem identifica o usuário é o "state" (aleatório, de uso único e com validade de 10 minutos).
    * Devolve o resultado para a tela "Minha conta" mostrar.
    */
-  async handleCallback(query: { code?: string; state?: string; error?: string }): Promise<'conectado' | 'cancelado' | 'erro' | 'sem-permissao'> {
+  async handleCallback(query: { code?: string; state?: string; error?: string; cookieState?: string }): Promise<'conectado' | 'cancelado' | 'erro' | 'sem-permissao'> {
     const oauth = this.oauthConfig;
     if (!oauth || typeof query.state !== 'string' || query.state.length > 200) return 'erro';
 
@@ -120,6 +121,8 @@ export class GoogleService {
       data: { googleOAuthStateHash: null, googleOAuthStateExpiresAt: null },
     });
     if (!user || count === 0) return 'erro';
+    // Só conclui no mesmo navegador que clicou em "Conectar" (ver OAuthStateCookie).
+    if (!sameState(query.state, query.cookieState)) return 'erro';
     if (query.error || typeof query.code !== 'string') return query.error === 'access_denied' ? 'cancelado' : 'erro';
 
     try {

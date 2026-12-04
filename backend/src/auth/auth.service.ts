@@ -8,6 +8,7 @@ import { AccessTokenPayload } from '../common/auth-user';
 import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto, RegisterDto } from './auth.dto';
+import { LoginAttempts } from './login-attempts';
 import { getDummyHash, hashPassword, verifyPassword } from './password';
 import { isWithinRotationGrace } from './session-rotation';
 import { DemoService } from '../demo/demo.service';
@@ -17,9 +18,6 @@ import { DemoService } from '../demo/demo.service';
  * cookies novos pela outra requisição, então não devemos apagá-los.
  */
 export class RefreshRaceException extends UnauthorizedException {}
-
-const MAX_FAILED_LOGINS = 5;
-const LOCK_MINUTES = 15;
 
 export interface RequestMeta {
   ip?: string;
@@ -48,6 +46,9 @@ export type PublicUser = Prisma.UserGetPayload<{ select: typeof publicUserSelect
 
 @Injectable()
 export class AuthService {
+  /** Senhas erradas por e-mail + IP (ver LoginAttempts). */
+  private readonly attempts = new LoginAttempts();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
@@ -82,27 +83,34 @@ export class AuthService {
 
   async login(dto: LoginDto, meta: RequestMeta): Promise<IssuedTokens> {
     const invalid = new UnauthorizedException('E-mail ou senha inválidos');
-    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
-
-    if (!user) {
-      await verifyPassword(await getDummyHash(), dto.password);
-      throw invalid;
-    }
+    const ip = meta.ip ?? 'desconhecido';
     // A conta demo tem o login divulgado: bloqueá-la por senha errada tiraria a demo do ar.
     // Ela continua protegida pelo limite de tentativas por IP.
-    const isDemo = this.demo.isDemoEmail(user.email);
-    if (!isDemo && user.lockedUntil && user.lockedUntil > new Date()) {
-      throw new UnauthorizedException('Conta bloqueada temporariamente por excesso de tentativas. Tente mais tarde.');
+    const isDemo = this.demo.isDemoEmail(dto.email);
+    // Checado antes de procurar o usuário: a resposta é igual exista o e-mail ou não.
+    if (!isDemo && this.attempts.isLocked(dto.email, ip)) {
+      throw new UnauthorizedException('Muitas tentativas com este e-mail. Aguarde 15 minutos e tente de novo.');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (!user) {
+      await verifyPassword(await getDummyHash(), dto.password);
+      this.attempts.fail(dto.email, ip);
+      throw invalid;
     }
 
     const passwordOk = await verifyPassword(user.passwordHash, dto.password);
     if (!passwordOk || !user.active) {
-      if (!passwordOk && !isDemo) await this.registerFailedLogin(user.id, user.failedLogins);
+      if (!passwordOk && !isDemo) this.attempts.fail(dto.email, ip);
       await this.audit.log({ clinicId: user.clinicId, userId: user.id, action: 'LOGIN_FAILED', entity: 'User', entityId: user.id, ip: meta.ip });
       throw invalid;
     }
 
-    await this.prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } });
+    this.attempts.succeed(dto.email, ip);
+    // Zera também o bloqueio antigo (por conta), que não é mais usado.
+    if (user.failedLogins || user.lockedUntil) {
+      await this.prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } });
+    }
     await this.audit.log({ clinicId: user.clinicId, userId: user.id, action: 'LOGIN', entity: 'User', entityId: user.id, ip: meta.ip });
     return this.issueTokens(user.id, user.clinicId, meta);
   }
@@ -165,18 +173,6 @@ export class AuthService {
     await this.prisma.session.updateMany({
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
-    });
-  }
-
-  private async registerFailedLogin(userId: string, currentFails: number): Promise<void> {
-    const fails = currentFails + 1;
-    const shouldLock = fails >= MAX_FAILED_LOGINS;
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        failedLogins: shouldLock ? 0 : fails,
-        lockedUntil: shouldLock ? new Date(Date.now() + LOCK_MINUTES * 60_000) : undefined,
-      },
     });
   }
 

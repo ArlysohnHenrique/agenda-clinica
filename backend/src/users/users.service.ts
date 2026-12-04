@@ -41,6 +41,8 @@ export class UsersService {
   }
 
   async create(actor: AuthUser, dto: CreateUserDto): Promise<UserView> {
+    // Na demo pública, um visitante poderia criar outro administrador e desativar a conta demo (tirando-a do ar).
+    if (await this.demo.isDemoClinic(actor.clinicId)) throw new ForbiddenException('Na conta de demonstração não é possível adicionar nem alterar pessoas da equipe.');
     const { password, ...data } = dto;
     try {
       const user = await this.prisma.user.create({
@@ -59,6 +61,7 @@ export class UsersService {
 
   async update(actor: AuthUser, id: string, dto: UpdateUserDto): Promise<UserView> {
     await this.ensureInClinic(actor, id);
+    if (await this.demo.isDemoClinic(actor.clinicId)) throw new ForbiddenException('Na conta de demonstração não é possível adicionar nem alterar pessoas da equipe.');
 
     // Evita que o administrador perca o próprio acesso por engano.
     if (id === actor.id && (dto.active === false || (dto.role && dto.role !== actor.role))) {

@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AppointmentSource, Role } from '@prisma/client';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AppointmentSource, AppointmentStatus, Role } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { assertNoOverlap, FREE_SLOT_STATUSES, serializable, Tx } from '../common/scheduling';
 import { addDaysYmd, zonedParts, zonedToUtc } from '../common/timezone';
@@ -11,6 +11,12 @@ import { computeSlots, Interval } from './slots';
 const MIN_LEAD_MINUTES = 120;
 /** Até quantos dias à frente o paciente pode marcar. */
 const MAX_DAYS_AHEAD = 60;
+/**
+ * Contra robôs que trocam de IP para lotar a agenda (o limite por IP sozinho não basta):
+ * no máximo tantos agendamentos pela internet por hora na clínica, e tantos em aberto por telefone.
+ */
+const MAX_ONLINE_PER_CLINIC_PER_HOUR = 30;
+const MAX_OPEN_ONLINE_PER_PHONE = 3;
 
 export interface PublicClinic {
   name: string;
@@ -69,6 +75,8 @@ export class BookingService {
       return { startsAt, endsAt: startsAt, professionalName: '' };
     }
 
+    await this.assertBookingLimits(clinic.id, dto.phone);
+
     return serializable(this.prisma, async (tx) => {
       const slot = (await this.slotsFor(tx, clinic, dto.professionalId, ymd)).find((s) => s.start.getTime() === startsAt.getTime());
       if (!slot) throw new ConflictException('Este horário não está mais disponível. Escolha outro.');
@@ -92,6 +100,31 @@ export class BookingService {
   }
 
   // ---------- auxiliares ----------
+
+  private async assertBookingLimits(clinicId: string, phone: string): Promise<void> {
+    const lastHour = await this.prisma.appointment.count({
+      where: { clinicId, source: AppointmentSource.ONLINE, createdAt: { gt: new Date(Date.now() - 3_600_000) } },
+    });
+    if (lastHour >= MAX_ONLINE_PER_CLINIC_PER_HOUR) {
+      this.logger.warn(`Limite de agendamentos pela internet atingido na clínica ${clinicId}`);
+      throw new HttpException('Muitos agendamentos pela internet neste momento. Tente de novo mais tarde ou fale com a clínica.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const openForPhone = await this.prisma.appointment.count({
+      where: {
+        clinicId,
+        source: AppointmentSource.ONLINE,
+        startsAt: { gt: new Date() },
+        status: { in: [AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED] },
+        patient: { phone },
+      },
+    });
+    if (openForPhone >= MAX_OPEN_ONLINE_PER_PHONE) {
+      throw new HttpException(
+        'Este telefone já tem agendamentos em aberto. Para marcar outro horário, fale com a clínica.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
 
   private async findClinic(slug: string) {
     const clinic = await this.prisma.clinic.findFirst({
@@ -138,13 +171,15 @@ export class BookingService {
   private async findOrCreatePatient(tx: Tx, clinicId: string, dto: CreateBookingDto): Promise<string> {
     const existing = await tx.patient.findFirst({
       where: { clinicId, phone: dto.phone, name: { equals: dto.name, mode: 'insensitive' }, anonymizedAt: null },
-      select: { id: true, archivedAt: true },
+      select: { id: true, archivedAt: true, consentAt: true },
     });
     if (existing) {
-      await tx.patient.update({
-        where: { id: existing.id },
-        data: { consentAt: new Date(), archivedAt: null, ...(dto.whatsappOptIn !== undefined && { whatsappOptIn: dto.whatsappOptIn }) },
-      });
+      // Quem agenda pela página pública não é identificado: basta saber nome e telefone de alguém para
+      // cair aqui. Por isso o cadastro existente não muda (nem a preferência de WhatsApp), só volta à lista
+      // se estava arquivado, para o novo atendimento aparecer. A clínica confirma o resto com o paciente.
+      if (existing.archivedAt || !existing.consentAt) {
+        await tx.patient.update({ where: { id: existing.id }, data: { archivedAt: null, consentAt: existing.consentAt ?? new Date() } });
+      }
       return existing.id;
     }
     const created = await tx.patient.create({

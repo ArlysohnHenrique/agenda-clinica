@@ -82,6 +82,13 @@ describe('cobrança por link com Mercado Pago (e2e, Mercado Pago simulado)', () 
     return server().post(`/api/public/payments/mercadopago/${clinicId}`).query({ 'data.id': paymentId, type: 'payment' }).set(headers).send({ action: 'payment.updated', data: { id: paymentId } });
   }
 
+  /** Aviso assinado com a chave secreta da clínica, como o Mercado Pago manda. */
+  function signedNotify(paymentId: string, requestId = `req-${paymentId}`) {
+    const ts = '1700000000';
+    const v1 = createHmac('sha256', WEBHOOK_SECRET).update(`id:${paymentId};request-id:${requestId};ts:${ts};`).digest('hex');
+    return notify(paymentId, { 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': requestId });
+  }
+
   async function paymentRecord(id = appointmentId) {
     return prisma.payment.findFirstOrThrow({ where: { appointmentId: id }, orderBy: { createdAt: 'desc' } });
   }
@@ -197,18 +204,19 @@ describe('cobrança por link com Mercado Pago (e2e, Mercado Pago simulado)', () 
     expect(card.payment_methods.excluded_payment_types.map((t) => t.id)).toContain('bank_transfer');
   });
 
-  it('aviso com assinatura errada é recusado; pagamento ainda não aprovado não dá baixa', async () => {
+  it('aviso com assinatura errada ou sem assinatura é recusado; pagamento ainda não aprovado não dá baixa', async () => {
     const payment = await paymentRecord();
     mp.payments.set(mpId(1), { id: Number(mpId(1)), status: 'pending', external_reference: payment.id, transaction_amount: 202, payment_type_id: 'bank_transfer', fee_details: [] });
     await notify(mpId(1), { 'x-signature': 'ts=1,v1=assinaturafalsa', 'x-request-id': 'req-1' }).expect(401);
-    await notify(mpId(1)).expect(200);
+    await notify(mpId(1)).expect(401);
+    await signedNotify(mpId(1)).expect(200);
     expect((await paymentRecord()).status).toBe('PENDING');
   });
 
   it('valor pago menor que o cobrado não dá baixa', async () => {
     const payment = await paymentRecord();
     mp.payments.set(mpId(2), { id: Number(mpId(2)), status: 'approved', external_reference: payment.id, transaction_amount: 1, payment_type_id: 'bank_transfer', fee_details: [] });
-    await notify(mpId(2)).expect(200);
+    await signedNotify(mpId(2)).expect(200);
     expect((await paymentRecord()).status).toBe('PENDING');
   });
 
@@ -218,7 +226,7 @@ describe('cobrança por link com Mercado Pago (e2e, Mercado Pago simulado)', () 
     const ts = '1700000000';
     const v1 = createHmac('sha256', WEBHOOK_SECRET).update(`id:${mpId(3)};request-id:req-2;ts:${ts};`).digest('hex');
     await notify(mpId(3), { 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': 'req-2' }).expect(200);
-    await notify(mpId(3)).expect(200); // o Mercado Pago pode repetir o aviso
+    await signedNotify(mpId(3), 'req-3').expect(200); // o Mercado Pago pode repetir o aviso
 
     const paid = await paymentRecord();
     expect(paid).toMatchObject({ status: 'PAID', method: 'PIX', paidCents: 20200, feeCents: 200, mpPaymentId: mpId(3) });

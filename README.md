@@ -57,7 +57,7 @@ As permissões são garantidas **no backend**. O frontend só esconde o que a pe
 - **Sessão em cookies httpOnly + Secure + SameSite=Strict.** O JavaScript da página não consegue ler o token, o que reduz o impacto de XSS.
 - **Token de acesso curto (15 min)** ligado a uma sessão no banco. Logout, troca de senha ou desativação do usuário cortam o acesso na hora.
 - **Refresh token rotativo**: cada renovação gera um token novo. Se um token antigo for reutilizado, o sistema entende como roubo e encerra todas as sessões do usuário.
-- **Proteção contra força bruta**: limite de tentativas por IP (5 logins por minuto) e bloqueio da conta por 15 minutos após 5 senhas erradas.
+- **Proteção contra força bruta**: limite de tentativas por IP (5 logins por minuto) e bloqueio de 15 minutos após 5 senhas erradas **no mesmo e-mail e IP**. Quem erra é que fica bloqueado, não o dono da conta: ninguém consegue travar o login de outra pessoa. Tentativas espalhadas por muitos IPs bloqueiam o e-mail depois de 100 senhas erradas em uma hora.
 - **Mensagem de login genérica** e tempo de resposta constante, para não revelar quais e-mails estão cadastrados.
 - **CSRF**: cookies SameSite=Strict, mais o cabeçalho obrigatório `X-Requested-With` e CORS restrito ao domínio do frontend.
 - **Isolamento entre clínicas**: toda consulta ao banco é filtrada pela clínica do usuário logado, então uma clínica nunca enxerga dados de outra.
@@ -67,7 +67,8 @@ As permissões são garantidas **no backend**. O frontend só esconde o que a pe
 - **Agendamento sem conflito mesmo com acessos simultâneos**, graças a transações serializáveis no PostgreSQL.
 - **Configuração validada ao iniciar**: a API não sobe com segredos fracos ou ausentes.
 - **Prontuário criptografado** com AES-256-GCM e chave própria (`RECORDS_ENCRYPTION_KEY`). Mesmo com acesso ao banco, o texto não pode ser lido sem a chave, e qualquer adulteração é detectada.
-- **Rotas públicas protegidas**: o agendamento online e o link de calendário têm limite de requisições, não expõem dados de outros pacientes e usam um campo invisível que pega robôs. O link de calendário usa um token aleatório (só o hash fica no banco), mostra apenas as iniciais do paciente e pode ser revogado.
+- **Conexão com Google e Mercado Pago presa ao navegador** de quem clicou em "Conectar" (cookie com o `state`): um link de autorização repassado a outra pessoa não liga a conta dela à clínica de quem enviou.
+- **Rotas públicas protegidas**: o agendamento online e o link de calendário têm limite de requisições (no agendamento, também até 30 marcações por hora por clínica e 3 em aberto por telefone, contra robôs que trocam de IP), não expõem dados de outros pacientes e usam um campo invisível que pega robôs. O link de calendário usa um token aleatório (só o hash fica no banco), mostra apenas as iniciais do paciente e pode ser revogado.
 
 ## Como rodar no Windows
 

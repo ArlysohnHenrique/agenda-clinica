@@ -90,7 +90,7 @@ describe('sala do Google Meet por atendimento (e2e, Google simulado)', () => {
     expect(authUrl.searchParams.get('scope')).toContain(CALENDAR_SCOPE);
     expect(authUrl.searchParams.get('access_type')).toBe('offline');
     const state = authUrl.searchParams.get('state')!;
-    const callback = await request(app.getHttpServer()).get('/api/google/callback').query({ code: 'codigo-do-google', state }).expect(303);
+    const callback = await admin.get('/api/google/callback').query({ code: 'codigo-do-google', state }).expect(303);
     expect(callback.headers.location).toMatch(/\/configuracoes\?google=conectado$/);
     return state;
   }
@@ -146,7 +146,7 @@ describe('sala do Google Meet por atendimento (e2e, Google simulado)', () => {
     const state = await connectGoogle();
 
     // Reaproveitar o mesmo retorno (ex.: link copiado) não funciona de novo.
-    const replay = await request(app.getHttpServer()).get('/api/google/callback').query({ code: 'outro', state }).expect(303);
+    const replay = await admin.get('/api/google/callback').query({ code: 'outro', state }).expect(303);
     expect(replay.headers.location).toMatch(/google=erro$/);
 
     const status = await admin.get('/api/google/status').expect(200);
@@ -234,7 +234,7 @@ describe('sala do Google Meet por atendimento (e2e, Google simulado)', () => {
     google.state.grantCalendarScope = false;
     const { body } = await admin.post('/api/google/connect').set(H).expect(201);
     const state = new URL(body.url as string).searchParams.get('state')!;
-    const callback = await request(app.getHttpServer()).get('/api/google/callback').query({ code: 'x', state }).expect(303);
+    const callback = await admin.get('/api/google/callback').query({ code: 'x', state }).expect(303);
     expect(callback.headers.location).toMatch(/google=sem-permissao$/);
     google.state.grantCalendarScope = true;
   });

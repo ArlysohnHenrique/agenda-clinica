@@ -84,8 +84,8 @@ describe('conexão com o Mercado Pago pelo botão (OAuth, e2e, Mercado Pago simu
   }
 
   /** Volta do Mercado Pago para o sistema e devolve o resultado mostrado na tela. */
-  async function callback(query: Record<string, string>): Promise<string | null> {
-    const res = await server().get('/api/mercadopago/callback').query(query).expect(303);
+  async function callback(query: Record<string, string>, browser?: ReturnType<typeof request.agent>): Promise<string | null> {
+    const res = await (browser ?? admin).get('/api/mercadopago/callback').query(query).expect(303);
     return new URL(res.headers.location as string).searchParams.get('mercadopago');
   }
 
@@ -135,6 +135,16 @@ describe('conexão com o Mercado Pago pelo botão (OAuth, e2e, Mercado Pago simu
   it('quem desiste na tela do Mercado Pago volta com "cancelado"; o state não vale de novo', async () => {
     const state = await startConnect();
     expect(await callback({ error: 'access_denied', state })).toBe('cancelado');
+    expect(await callback({ code: VALID_CODE, state })).toBe('erro');
+    const clinic = await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId } });
+    expect(clinic.mpAccessTokenEnc).toBeNull();
+  });
+
+  it('o retorno só vale no navegador que clicou em "Conectar" (link de autorização repassado a outra pessoa não conecta)', async () => {
+    const state = await startConnect();
+    const otherBrowser = request.agent(app.getHttpServer());
+    expect(await callback({ code: VALID_CODE, state }, otherBrowser)).toBe('erro');
+    // E o state foi consumido: nem o navegador certo usa de novo.
     expect(await callback({ code: VALID_CODE, state })).toBe('erro');
     const clinic = await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId } });
     expect(clinic.mpAccessTokenEnc).toBeNull();

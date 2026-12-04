@@ -6,6 +6,7 @@ import { hkdfSync } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { decryptText, encryptText, randomToken, sha256Hex } from '../common/crypto';
+import { sameState } from '../common/oauth-state-cookie';
 import { zonedParts } from '../common/timezone';
 import { Env } from '../config/env';
 import { DemoService } from '../demo/demo.service';
@@ -174,7 +175,7 @@ export class PaymentsService {
   }
 
   /** Inicia a conexão: guarda o hash de um "state" aleatório e devolve o endereço de autorização do Mercado Pago. */
-  async startConnect(actor: AuthUser): Promise<string> {
+  async startConnect(actor: AuthUser): Promise<{ url: string; state: string }> {
     const oauth = this.oauthConfig;
     if (!oauth) throw new ServiceUnavailableException('A conexão pelo botão do Mercado Pago não está configurada no servidor.');
     if (await this.demo.isDemoClinic(actor.clinicId)) {
@@ -185,14 +186,14 @@ export class PaymentsService {
       where: { id: actor.clinicId },
       data: { mpOAuthStateHash: sha256Hex(state), mpOAuthStateExpiresAt: new Date(Date.now() + STATE_TTL_MS), mpOAuthStateUserId: actor.id },
     });
-    return buildAuthUrl(oauth, state);
+    return { url: buildAuthUrl(oauth, state), state };
   }
 
   /**
    * Retorno da autorização. Chega como navegação vinda do Mercado Pago, sem os cookies de sessão (SameSite=Strict):
    * quem identifica a clínica é o "state" (aleatório, de uso único e com validade de 10 minutos).
    */
-  async handleCallback(query: { code?: string; state?: string; error?: string }): Promise<MpConnectResult> {
+  async handleCallback(query: { code?: string; state?: string; error?: string; cookieState?: string }): Promise<MpConnectResult> {
     const oauth = this.oauthConfig;
     if (!oauth || typeof query.state !== 'string' || query.state.length > 200) return 'erro';
 
@@ -207,6 +208,8 @@ export class PaymentsService {
       data: { mpOAuthStateHash: null, mpOAuthStateExpiresAt: null, mpOAuthStateUserId: null },
     });
     if (!clinic || count === 0) return 'erro';
+    // Só conclui no mesmo navegador que clicou em "Conectar" (ver OAuthStateCookie).
+    if (!sameState(query.state, query.cookieState)) return 'erro';
     if (query.error || typeof query.code !== 'string' || query.code.length > 500) return query.error === 'access_denied' ? 'cancelado' : 'erro';
 
     try {
@@ -380,9 +383,13 @@ export class PaymentsService {
     const clinic = await this.prisma.clinic.findUnique({ where: { id: input.clinicId } });
     if (!clinic?.mpAccessTokenEnc) return;
 
-    if (clinic.mpWebhookSecretEnc && input.signature) {
+    // Com a chave secreta configurada, todo aviso precisa vir assinado (sem assinatura também é recusado).
+    // O Mercado Pago reenvia avisos recusados, então um aviso legítimo não se perde por isso.
+    if (clinic.mpWebhookSecretEnc) {
       const secret = decryptText(clinic.mpWebhookSecretEnc, this.key);
-      if (!isValidSignature(secret, input.signature, input.requestId ?? '', input.dataId)) throw new UnauthorizedException('Assinatura inválida');
+      if (!input.signature || !isValidSignature(secret, input.signature, input.requestId ?? '', input.dataId)) {
+        throw new UnauthorizedException('Assinatura inválida');
+      }
     }
 
     // Se a consulta falhar, o erro devolve 5xx e o Mercado Pago reenvia o aviso depois.
