@@ -168,6 +168,11 @@ export class UploadImageDto {
   dataUrl: string;
 }
 
+export class UpdateBookingApprovalDto {
+  @IsBoolean({ message: 'Valor inválido' })
+  enabled!: boolean;
+}
+
 export class UpdateThemeDto {
   @IsEnum(UiTheme, { message: 'Tema inválido' })
   theme!: UiTheme;

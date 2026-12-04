@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser } from '../common/decorators';
 import { AppointmentsSummaryQuery, CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, UpdateAppointmentDto } from './appointments.dto';
-import { AppointmentsService, AppointmentsSummary, AppointmentView, SeriesResult } from './appointments.service';
+import { AppointmentsService, AppointmentsSummary, AppointmentView, DecisionResult, SeriesResult } from './appointments.service';
 import type { SendNowResult } from '../whatsapp/wa-outbox.service';
 
 @Controller('appointments')
@@ -19,6 +19,12 @@ export class AppointmentsController {
   @Get('summary')
   summary(@CurrentUser() user: AuthUser, @Query() query: AppointmentsSummaryQuery): Promise<AppointmentsSummary> {
     return this.appointments.summary(user, query);
+  }
+
+  /** Pedidos do site aguardando aprovação. */
+  @Get('pending')
+  listPending(@CurrentUser() user: AuthUser): Promise<AppointmentView[]> {
+    return this.appointments.listPending(user);
   }
 
   @Get('by-patient/:patientId')
@@ -45,6 +51,20 @@ export class AppointmentsController {
   @Post(':id/cancel-following')
   cancelFollowing(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<{ canceled: number }> {
     return this.appointments.cancelFollowing(user, id);
+  }
+
+  /** Aprova o pedido feito pelo site (o paciente recebe a confirmação pelo WhatsApp). */
+  @HttpCode(200)
+  @Post(':id/approve')
+  approve(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<DecisionResult> {
+    return this.appointments.decide(user, id, true);
+  }
+
+  /** Recusa o pedido feito pelo site (o horário volta a ficar livre). */
+  @HttpCode(200)
+  @Post(':id/decline')
+  decline(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<DecisionResult> {
+    return this.appointments.decide(user, id, false);
   }
 
   @Patch(':id')

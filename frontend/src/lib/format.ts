@@ -7,6 +7,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 };
 
 export const STATUS_LABEL: Record<AppointmentStatus, string> = {
+  PENDING: 'Aguardando aprovação',
   SCHEDULED: 'Agendado',
   CONFIRMED: 'Confirmado',
   COMPLETED: 'Atendido',
@@ -22,6 +23,7 @@ export const PATIENT_REPLY_LABEL = {
 } as const;
 
 export const STATUS_STYLE: Record<AppointmentStatus, string> = {
+  PENDING: 'bg-violet-100 text-violet-800',
   SCHEDULED: 'bg-slate-100 text-slate-700',
   CONFIRMED: 'bg-sky-100 text-sky-700',
   COMPLETED: 'bg-emerald-100 text-emerald-700',

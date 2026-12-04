@@ -36,6 +36,11 @@ const KIND_LABEL: Record<string, string> = {
   MONTHLY_CHARGE: 'Mensalidade',
   PACKAGE_CHARGE: 'Pacote',
   FORM_LINK: 'Formulário',
+  BOOKING_PENDING: 'Pedido recebido',
+  BOOKING_APPROVED: 'Pedido aprovado',
+  BOOKING_DECLINED: 'Pedido recusado',
+  WAITLIST_OFFER: 'Lista de espera',
+  PORTAL_LINK: 'Link do paciente',
 };
 
 const formatPhone = (digits: string) => {

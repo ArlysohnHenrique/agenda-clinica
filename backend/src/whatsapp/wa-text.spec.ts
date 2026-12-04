@@ -136,6 +136,23 @@ describe('textos padrão', () => {
     }
   });
 
+  it('aprovação, lista de espera e link do paciente levam o link pessoal', () => {
+    const portal = { ...ctx, portalUrl: 'https://x.test/paciente/abc' };
+    for (const key of ['BOOKING_APPROVED', 'WAITLIST_OFFER', 'PORTAL_LINK'] as const) {
+      for (const text of all(key, portal)) {
+        expect(text).toContain('https://x.test/paciente/abc');
+        expect(text).not.toMatch(/\{\w+\}/);
+      }
+    }
+    expect(all('WAITLIST_OFFER', portal)[0]).toContain('amanhã (sábado, 05/12) às 14:30');
+    for (const key of ['BOOKING_PENDING', 'BOOKING_DECLINED'] as const) {
+      for (const text of all(key, ctx)) {
+        expect(text).toContain('Dra. Paula');
+        expect(text).not.toMatch(/\{\w+\}/);
+      }
+    }
+  });
+
   it('sem telefone da clínica, o bloco de contato some sem deixar linha vazia', () => {
     const text = all('CANCELED', { ...ctx, contactPhone: null })[0];
     expect(text).not.toContain('Para falar');

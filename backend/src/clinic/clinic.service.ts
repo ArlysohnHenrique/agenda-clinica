@@ -40,9 +40,18 @@ export interface BookingOptionsView {
   price30Cents: number | null;
   price60Cents: number | null;
   whatsappPhone: string | null;
+  /** Aprova os pedidos do site antes de confirmar. */
+  needsApproval: boolean;
 }
 
-const bookingOptionsSelect = { id: true, name: true, bookingPrice30Cents: true, bookingPrice60Cents: true, whatsappPhone: true } satisfies Prisma.UserSelect;
+const bookingOptionsSelect = {
+  id: true,
+  name: true,
+  bookingPrice30Cents: true,
+  bookingPrice60Cents: true,
+  whatsappPhone: true,
+  bookingNeedsApproval: true,
+} satisfies Prisma.UserSelect;
 type BookingOptionsRow = Prisma.UserGetPayload<{ select: typeof bookingOptionsSelect }>;
 const toBookingOptions = (u: BookingOptionsRow): BookingOptionsView => ({
   id: u.id,
@@ -50,6 +59,7 @@ const toBookingOptions = (u: BookingOptionsRow): BookingOptionsView => ({
   price30Cents: u.bookingPrice30Cents,
   price60Cents: u.bookingPrice60Cents,
   whatsappPhone: u.whatsappPhone,
+  needsApproval: u.bookingNeedsApproval,
 });
 const PROFESSIONAL_ROLES = [Role.ADMIN, Role.PROFESSIONAL];
 
@@ -134,7 +144,11 @@ export class ClinicService {
     if (changed && (await this.demo.isDemoClinic(actor.clinicId))) {
       throw new ForbiddenException('Na conta de demonstração os valores e o WhatsApp do agendamento online não podem ser alterados.');
     }
-    const updated = await this.prisma.user.update({ where: { id: userId }, data, select: bookingOptionsSelect });
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { ...data, ...(dto.needsApproval !== undefined && { bookingNeedsApproval: dto.needsApproval }) },
+      select: bookingOptionsSelect,
+    });
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE_BOOKING_OPTIONS', entity: 'User', entityId: userId });
     return toBookingOptions(updated);
   }

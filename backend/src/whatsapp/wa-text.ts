@@ -103,6 +103,8 @@ export interface MessageContext {
   /** Formulário: nome e link. */
   formTitle?: string;
   formUrl?: string;
+  /** Link pessoal do paciente. */
+  portalUrl?: string;
 }
 
 /** "03/12, 10/12 e 17/12" */
@@ -147,5 +149,6 @@ export function templateValues(ctx: MessageContext, options: 'full' | 'short' = 
     values.formulario = ctx.formTitle ?? '';
     values.link_formulario = ctx.formUrl;
   }
+  if (ctx.portalUrl) values.link_paciente = ctx.portalUrl;
   return values;
 }

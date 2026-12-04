@@ -1,7 +1,7 @@
 import { addDays, addMinutes, format, isSameDay, isToday, startOfDay, startOfWeek } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { clsx } from 'clsx';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarOff, ChevronLeft, ChevronRight, ListOrdered, Plus } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { toast } from 'sonner';
@@ -13,8 +13,10 @@ import { combineAvailability, unavailableRanges, type MinuteRange } from '@/feat
 import { layoutDay } from '@/features/agenda/layout';
 import { api } from '@/lib/api';
 import { PATIENT_REPLY_LABEL, STATUS_LABEL } from '@/lib/format';
-import { queryKeys, useAppointments, useTeam } from '@/lib/queries';
-import type { Appointment, AvailabilityItem } from '@/types';
+import { queryKeys, useAppointments, useScheduleBlocks, useTeam } from '@/lib/queries';
+import type { Appointment, AvailabilityItem, ScheduleBlock } from '@/types';
+import { BlocksModal } from '@/features/agenda/BlocksModal';
+import { WaitlistModal } from '@/features/agenda/WaitlistModal';
 
 const DAY_START_HOUR = 7;
 const DAY_END_HOUR = 21;
@@ -24,6 +26,11 @@ const SLOT_MINUTES = 15;
 const OFF_HOURS_STYLE = {
   backgroundColor: 'rgba(148, 163, 184, 0.08)',
   backgroundImage: 'repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.18) 0 6px, transparent 6px 12px)',
+};
+// Bloqueio de agenda (férias, feriado): listras mais fortes.
+const BLOCK_STYLE = {
+  backgroundColor: 'rgba(100, 116, 139, 0.12)',
+  backgroundImage: 'repeating-linear-gradient(45deg, rgba(100, 116, 139, 0.22) 0 4px, transparent 4px 10px)',
 };
 const HOURS = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR }, (_, i) => DAY_START_HOUR + i);
 
@@ -36,6 +43,8 @@ export function AgendaPage() {
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [professionalId, setProfessionalId] = useState('');
   const [modal, setModal] = useState<AppointmentModalState>({ mode: 'closed' });
+  const [blocksOpen, setBlocksOpen] = useState(false);
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
 
   const days = useMemo(() => {
     if (view === 'day') return [anchor];
@@ -57,6 +66,9 @@ export function AgendaPage() {
     })),
   });
   const availability = combineAvailability(availabilityQueries.map((q) => q.data));
+  // Bloqueios que valem para quem aparece na agenda (os da clínica toda valem para todos).
+  const { data: allBlocks = [] } = useScheduleBlocks(range.from);
+  const blocks = allBlocks.filter((b) => !b.professional || (shownIds.length === 1 ? b.professional.id === shownIds[0] : shownIds.includes(b.professional.id)));
   const shownName = shownIds.length === 1 ? (professionals.find((p) => p.id === shownIds[0])?.name ?? user?.name) : null;
 
   const step = view === 'day' ? 1 : 7;
@@ -125,6 +137,12 @@ export function AgendaPage() {
                 <ChevronRight className="size-4" />
               </Button>
             </div>
+            <Button variant="secondary" size="sm" onClick={() => setBlocksOpen(true)}>
+              <CalendarOff className="size-4" /> Bloqueios
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setWaitlistOpen(true)}>
+              <ListOrdered className="size-4" /> Lista de espera
+            </Button>
             <Button onClick={() => setModal({ mode: 'create', start: nextRoundedSlot(anchor) })}>
               <Plus className="size-4" /> Agendar
             </Button>
@@ -175,6 +193,9 @@ export function AgendaPage() {
                   day={day}
                   appointments={appointments.filter((a) => isSameDay(new Date(a.startsAt), day))}
                   offHours={unavailableRanges(availability, day.getDay(), DAY_START_HOUR * 60, DAY_END_HOUR * 60)}
+                  blocks={blocks.filter((b) => new Date(b.startsAt) < addDays(day, 1) && new Date(b.endsAt) > day)}
+                  // Na visão "Todos", o bloqueio de um profissional não fecha a coluna inteira.
+                  partialBlocks={shownIds.length > 1}
                   onEmptyClick={(event) => openCreateAt(day, event)}
                   onAppointmentClick={(appointment) => setModal({ mode: 'edit', appointment })}
                 />
@@ -185,6 +206,8 @@ export function AgendaPage() {
       </Card>
 
       <AppointmentFormModal state={modal} onClose={() => setModal({ mode: 'closed' })} />
+      {blocksOpen && <BlocksModal open onClose={() => setBlocksOpen(false)} />}
+      {waitlistOpen && <WaitlistModal open onClose={() => setWaitlistOpen(false)} />}
     </>
   );
 }
@@ -194,11 +217,15 @@ interface DayColumnProps {
   appointments: Appointment[];
   /** Trechos fora do horário de atendimento (minutos do dia). */
   offHours: MinuteRange[];
+  /** Bloqueios de agenda que cruzam este dia. */
+  blocks: ScheduleBlock[];
+  /** Bloqueio de um só profissional numa agenda com vários: mostra, mas não impede clicar. */
+  partialBlocks: boolean;
   onEmptyClick: (event: MouseEvent<HTMLDivElement>) => void;
   onAppointmentClick: (appointment: Appointment) => void;
 }
 
-function DayColumn({ day, appointments, offHours, onEmptyClick, onAppointmentClick }: DayColumnProps) {
+function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmptyClick, onAppointmentClick }: DayColumnProps) {
   const positioned = useMemo(() => layoutDay(appointments), [appointments]);
   const dayStart = addMinutes(day, DAY_START_HOUR * 60).getTime();
   const toPx = (date: Date) => ((date.getTime() - dayStart) / 3_600_000) * HOUR_PX;
@@ -223,6 +250,32 @@ function DayColumn({ day, appointments, offHours, onEmptyClick, onAppointmentCli
         />
       ))}
 
+      {blocks.map((b) => {
+        const top = Math.max(0, toPx(new Date(b.startsAt)));
+        const bottom = Math.min(HOURS.length * HOUR_PX, toPx(new Date(b.endsAt)));
+        if (bottom <= top) return null;
+        const whole = !b.professional || !partialBlocks;
+        return (
+          <div
+            key={b.id}
+            role={whole ? 'button' : undefined}
+            tabIndex={whole ? -1 : undefined}
+            className={clsx('absolute inset-x-0 overflow-hidden px-1.5 pt-1 text-[11px] font-medium text-slate-600', whole ? 'cursor-not-allowed' : 'pointer-events-none')}
+            style={{ ...BLOCK_STYLE, top, height: bottom - top }}
+            title={`Agenda bloqueada: ${b.reason}${b.professional ? ` (${b.professional.name})` : ' (clínica toda)'}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              toast.info(`Agenda bloqueada: ${b.reason}`, { description: 'Remova o bloqueio em "Bloqueios" para marcar neste período.' });
+            }}
+          >
+            <span className="rounded bg-white/80 px-1">
+              {b.reason}
+              {b.professional && partialBlocks ? ` · ${b.professional.name.split(' ')[0]}` : ''}
+            </span>
+          </div>
+        );
+      })}
+
       {isToday(day) && <NowLine toPx={toPx} />}
 
       {positioned.map(({ appointment, lane, lanes }) => {
@@ -231,6 +284,7 @@ function DayColumn({ day, appointments, offHours, onEmptyClick, onAppointmentCli
         const top = Math.max(0, toPx(start));
         const height = Math.max(24, toPx(end) - toPx(start) - 2);
         const muted = appointment.status === 'CANCELED' || appointment.status === 'NO_SHOW';
+        const pending = appointment.status === 'PENDING';
 
         return (
           <button
@@ -243,6 +297,7 @@ function DayColumn({ day, appointments, offHours, onEmptyClick, onAppointmentCli
             className={clsx(
               'absolute overflow-hidden rounded-lg border-l-4 px-2 py-1 text-left text-xs shadow-sm transition hover:shadow-md',
               muted && 'opacity-50 line-through',
+              pending && 'border-dashed ring-1 ring-violet-300',
             )}
             style={{
               top,
@@ -257,6 +312,11 @@ function DayColumn({ day, appointments, offHours, onEmptyClick, onAppointmentCli
             }`}
           >
             <p className="truncate font-semibold text-slate-800">
+              {pending && (
+                <span className="mr-1 rounded bg-violet-200 px-1 text-[10px] font-bold text-violet-900" aria-label="Aguardando aprovação">
+                  ?
+                </span>
+              )}
               {/* Pediu para remarcar pelo WhatsApp: a clínica precisa combinar o novo horário. */}
               {appointment.patientReply === 'RESCHEDULE' && !muted && (
                 <span className="mr-1 rounded bg-amber-200 px-1 text-[10px] font-bold text-amber-900" aria-label="Pediu para remarcar">

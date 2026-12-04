@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input } from '@/components/ui/Field';
 import { Spinner } from '@/components/ui/Spinner';
+import { addDays, dayLabel, todayIn } from '@/features/booking/days';
 import { buildBookingNotice, saveBookingNotice, type BookingNotice } from '@/features/booking/notice';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
@@ -18,21 +19,6 @@ import type { BookingConfirmation, DurationOption, PublicClinic } from '@/types'
 const DAYS_SHOWN = 21;
 
 const durationLabel = (minutes: number) => (minutes === 60 ? '1 hora' : `${minutes} minutos`);
-
-/** Hoje (AAAA-MM-DD) no fuso da clínica. */
-function todayIn(timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-}
-function addDays(ymd: string, days: number): string {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
-}
-/** Datas AAAA-MM-DD são exibidas em UTC para não mudarem de dia por causa do fuso do visitante. */
-function dayLabel(ymd: string) {
-  const date = new Date(`${ymd}T12:00:00Z`);
-  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('pt-BR', { ...o, timeZone: 'UTC' }).format(date);
-  return { weekday: f({ weekday: 'short' }).replace('.', ''), day: f({ day: 'numeric' }), month: f({ month: 'short' }).replace('.', '') };
-}
 
 const schema = z.object({
   name: z.string().trim().min(2, 'Informe seu nome completo').max(120),
@@ -117,12 +103,18 @@ export function PublicBookingPage() {
           <div className="mx-auto mb-4 grid size-14 place-items-center rounded-full bg-emerald-100 text-emerald-700">
             <CalendarCheck className="size-7" />
           </div>
-          <h2 className="text-xl font-semibold text-slate-900">Agendamento confirmado</h2>
+          <h2 className="text-xl font-semibold text-slate-900">{done.pendingApproval ? 'Pedido enviado: aguardando aprovação' : 'Agendamento confirmado'}</h2>
           <p className="mt-2 text-slate-600">
             {fullFmt.format(new Date(done.startsAt))}
             {done.professionalName && <> com {done.professionalName}</>}.
           </p>
-          {done.priceCents ? <p className="mt-2 text-sm text-amber-700">Valor de {formatMoney(done.priceCents)} a pagar.</p> : null}
+          {done.pendingApproval && (
+            <p className="mt-3 rounded-xl bg-violet-50 p-3 text-sm text-violet-800">
+              O horário fica reservado para você. Assim que {done.professionalName ?? 'o profissional'} aprovar, você recebe a confirmação pelo WhatsApp
+              {done.priceCents ? ', com o link para pagar' : ''}.
+            </p>
+          )}
+          {done.priceCents && !done.pendingApproval ? <p className="mt-2 text-sm text-amber-700">Valor de {formatMoney(done.priceCents)} a pagar.</p> : null}
           {done.notice && (
             <div className="mt-6 space-y-2">
               <p className="text-sm text-slate-600">Abrindo o WhatsApp para você avisar {done.professionalName}…</p>
@@ -134,7 +126,9 @@ export function PublicBookingPage() {
               </a>
             </div>
           )}
-          <p className="mt-4 text-sm text-slate-500">Se precisar remarcar ou cancelar, entre em contato com a clínica.</p>
+          <p className="mt-4 text-sm text-slate-500">
+            {done.pendingApproval ? 'Se não houver resposta até 2 horas antes, o pedido é cancelado automaticamente.' : 'Se precisar remarcar ou cancelar, entre em contato com a clínica.'}
+          </p>
         </div>
       </Shell>
     );
@@ -258,7 +252,9 @@ export function PublicBookingPage() {
             startsAt={slot}
             minutes={option?.minutes ?? null}
             // Pagamento na hora só com valor definido e o Mercado Pago da clínica conectado.
-            payablePrice={clinic.acceptsPayments ? (option?.priceCents ?? null) : null}
+            // Com aprovação, o pagamento só vem depois que o profissional aceitar.
+            payablePrice={clinic.acceptsPayments && !professional?.needsApproval ? (option?.priceCents ?? null) : null}
+            needsApproval={!!professional?.needsApproval}
             onBooked={(result, patientName) => {
               const notice = buildBookingNotice({
                 phone: result.professionalWhatsapp,
@@ -289,6 +285,7 @@ function BookingForm({
   startsAt,
   minutes,
   payablePrice,
+  needsApproval,
   onBooked,
   onSlotTaken,
 }: {
@@ -297,6 +294,7 @@ function BookingForm({
   startsAt: string;
   minutes: number | null;
   payablePrice: number | null;
+  needsApproval: boolean;
   onBooked: (c: BookingConfirmation, patientName: string) => void;
   onSlotTaken: () => void;
 }) {
@@ -378,8 +376,13 @@ function BookingForm({
         <Checkbox label="Quero receber lembretes por WhatsApp." {...register('whatsappOptIn')} />
       </div>
       {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {needsApproval && (
+        <p className="rounded-xl bg-violet-50 p-3 text-sm text-violet-800">
+          Este profissional confirma cada pedido. O horário fica reservado e você recebe a resposta pelo WhatsApp; o pagamento, se houver, vem depois da aprovação.
+        </p>
+      )}
       <Button type="submit" className="w-full" loading={mutation.isPending}>
-        Confirmar agendamento
+        {needsApproval ? 'Enviar pedido' : 'Confirmar agendamento'}
       </Button>
     </form>
   );

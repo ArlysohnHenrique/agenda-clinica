@@ -6,7 +6,7 @@ import { AuthCookies } from '../auth/auth-cookies';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Roles } from '../common/decorators';
 import { ImageKind, ProfessionalProfile, ProfessionalProfileService } from './professional-profile.service';
-import { ChangePasswordDto, CreateUserDto, UpdateProfessionalProfileDto, UpdateThemeDto, UpdateUserDto, UploadImageDto } from './users.dto';
+import { ChangePasswordDto, CreateUserDto, UpdateBookingApprovalDto, UpdateProfessionalProfileDto, UpdateThemeDto, UpdateUserDto, UploadImageDto } from './users.dto';
 import { UsersService, UserView } from './users.service';
 
 const IMAGE_KINDS = { logo: 'logo', assinatura: 'assinatura' } as const;
@@ -58,6 +58,14 @@ export class UsersController {
   @Patch('me/theme')
   async updateTheme(@CurrentUser() user: AuthUser, @Body() dto: UpdateThemeDto): Promise<void> {
     await this.users.updateTheme(user, dto.theme);
+  }
+
+  /** Agendamento online com aprovação: cada profissional escolhe se aprova os pedidos antes de confirmar. */
+  @Roles(Role.ADMIN, Role.PROFESSIONAL)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Patch('me/booking-approval')
+  async updateBookingApproval(@CurrentUser() user: AuthUser, @Body() dto: UpdateBookingApprovalDto): Promise<void> {
+    await this.users.updateBookingApproval(user, dto.enabled);
   }
 
   /** Dados profissionais dos documentos. Quem atende (admin e profissional) edita o próprio. */

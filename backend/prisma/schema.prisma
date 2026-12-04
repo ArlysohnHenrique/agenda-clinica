@@ -24,6 +24,8 @@ enum Role {
 }
 
 enum AppointmentStatus {
+  // Marcado pelo site com um profissional que aprova antes: o horário fica reservado até ele decidir.
+  PENDING
   SCHEDULED
   CONFIRMED
   COMPLETED
@@ -105,6 +107,9 @@ model Clinic {
   whatsappMessages    WhatsAppMessage[]
   sessionPackages     SessionPackage[]
   formRequests        FormRequest[]
+  scheduleBlocks      ScheduleBlock[]
+  waitlistEntries     WaitlistEntry[]
+  waitlistOffers      WaitlistOffer[]
 }
 
 model User {
@@ -135,6 +140,8 @@ model User {
   bookingPrice30Cents       Int?
   bookingPrice60Cents       Int?
   whatsappPhone             String?   @db.VarChar(20)
+  // Agendamento online precisa da aprovação do profissional (fica "Aguardando aprovação" até ele decidir).
+  bookingNeedsApproval      Boolean   @default(false)
   // Imagens dos documentos (PNG/JPEG/WebP, já reduzidas no navegador). Ficam no banco: a hospedagem não tem disco permanente.
   logoData                  Bytes?
   logoMime                  String?   @db.VarChar(20)
@@ -175,6 +182,8 @@ model User {
   packages              SessionPackage[] @relation("PackageProfessional")
   formRequests          FormRequest[]    @relation("FormProfessional")
   charges               Payment[]        @relation("PaymentProfessional")
+  scheduleBlocks        ScheduleBlock[]  @relation("BlockProfessional")
+  waitlistEntries       WaitlistEntry[]  @relation("WaitlistProfessional")
 
   @@index([clinicId])
 }
@@ -235,6 +244,8 @@ model Patient {
   sessionPriceCents Int?
   billingMode       BillingMode @default(PER_SESSION)
   billingDay        Int?
+  // Link pessoal do paciente (/paciente/<token>): vê as sessões, remarca, cancela e paga. Gerar outro invalida o anterior.
+  portalToken       String?     @unique @db.VarChar(64)
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
 
@@ -246,6 +257,7 @@ model Patient {
   packages         SessionPackage[]
   payments         Payment[]
   formRequests     FormRequest[]
+  waitlistEntries  WaitlistEntry[]
 
   @@unique([clinicId, cpf])
   @@index([clinicId, name])
@@ -587,6 +599,14 @@ enum WaKind {
   PACKAGE_CHARGE
   // Link de formulário para o paciente responder
   FORM_LINK
+  // Agendamento online com aprovação: pedido recebido, aprovado, recusado
+  BOOKING_PENDING
+  BOOKING_APPROVED
+  BOOKING_DECLINED
+  // Lista de espera: um horário ficou livre
+  WAITLIST_OFFER
+  // Link pessoal do paciente
+  PORTAL_LINK
 }
 
 enum WaStatus {
@@ -677,4 +697,65 @@ model FormRequest {
   professional User    @relation("FormProfessional", fields: [professionalId], references: [id], onDelete: Restrict)
 
   @@index([patientId, professionalId, createdAt])
+}
+
+// Bloqueio de agenda (férias, feriado, curso...). Sem profissional: vale para a clínica toda.
+// Some com os horários do agendamento online e impede marcar sessões novas no período; as já marcadas ficam.
+model ScheduleBlock {
+  id             String   @id @default(uuid()) @db.Uuid
+  clinicId       String   @db.Uuid
+  professionalId String?  @db.Uuid
+  startsAt       DateTime
+  endsAt         DateTime
+  reason         String   @db.VarChar(120)
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  clinic       Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  professional User?  @relation("BlockProfessional", fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, startsAt])
+  @@index([professionalId, startsAt])
+}
+
+// Lista de espera de um profissional. Quando um horário dele fica livre, todos da lista são avisados.
+model WaitlistEntry {
+  id             String    @id @default(uuid()) @db.Uuid
+  clinicId       String    @db.Uuid
+  patientId      String    @db.Uuid
+  professionalId String    @db.Uuid
+  // Preferências combinadas com o paciente ("manhãs", "só online"...)
+  notes          String?   @db.VarChar(300)
+  createdAt      DateTime  @default(now())
+  // Último aviso de horário livre e quando saiu da lista (marcou um horário ou foi retirado)
+  lastOfferAt    DateTime?
+  removedAt      DateTime?
+  // Marcou pelo aviso da lista de espera
+  bookedAt       DateTime?
+
+  clinic       Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient      Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  professional User    @relation("WaitlistProfessional", fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, professionalId, removedAt])
+  @@index([patientId])
+}
+
+// Horário que ficou livre (sessão cancelada) e foi oferecido à lista de espera. Quem marcar primeiro leva.
+model WaitlistOffer {
+  id             String    @id @default(uuid()) @db.Uuid
+  clinicId       String    @db.Uuid
+  professionalId String    @db.Uuid
+  // Sessão cancelada que liberou o horário (uma oferta por sessão)
+  appointmentId  String    @unique @db.Uuid
+  startsAt       DateTime
+  endsAt         DateTime
+  createdAt      DateTime  @default(now())
+  claimedAt      DateTime?
+  // Sessão criada por quem ficou com o horário
+  claimedById    String?   @db.Uuid
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([professionalId, startsAt])
 }

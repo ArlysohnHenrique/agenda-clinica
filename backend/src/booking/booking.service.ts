@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, HttpException, HttpStatus, Inje
 import { AppointmentSource, AppointmentStatus, Role } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { WaOutboxService } from '../whatsapp/wa-outbox.service';
-import { assertNoOverlap, FREE_SLOT_STATUSES, serializable, Tx } from '../common/scheduling';
+import { assertNoOverlap, busyIntervals, serializable, Tx } from '../common/scheduling';
 import { addDaysYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,7 +27,7 @@ export interface PublicClinic {
   timezone: string;
   /** A clínica recebe pagamentos online (Mercado Pago conectado). */
   acceptsPayments: boolean;
-  professionals: { id: string; name: string; specialty: string | null; durations: DurationOption[] }[];
+  professionals: { id: string; name: string; specialty: string | null; durations: DurationOption[]; needsApproval: boolean }[];
 }
 
 /** Duração que o paciente pode escolher e o valor dela. */
@@ -53,6 +53,8 @@ export interface BookingConfirmation {
   paymentToken: string | null;
   /** WhatsApp do profissional para o paciente avisar que agendou. */
   professionalWhatsapp: string | null;
+  /** O profissional aprova antes: o horário fica reservado até ele decidir (pagamento só depois). */
+  pendingApproval: boolean;
 }
 
 /**
@@ -80,14 +82,20 @@ export class BookingService {
         role: { in: [Role.ADMIN, Role.PROFESSIONAL] },
         availability: { some: {} },
       },
-      select: { id: true, name: true, specialty: true, bookingPrice30Cents: true, bookingPrice60Cents: true },
+      select: { id: true, name: true, specialty: true, bookingPrice30Cents: true, bookingPrice60Cents: true, bookingNeedsApproval: true },
       orderBy: { name: 'asc' },
     });
     return {
       name: clinic.name,
       timezone: clinic.timezone,
       acceptsPayments: clinic.acceptsPayments,
-      professionals: professionals.map((p) => ({ id: p.id, name: p.name, specialty: p.specialty, durations: durationOptions(p) })),
+      professionals: professionals.map((p) => ({
+        id: p.id,
+        name: p.name,
+        specialty: p.specialty,
+        durations: durationOptions(p),
+        needsApproval: p.bookingNeedsApproval,
+      })),
     };
   }
 
@@ -105,13 +113,13 @@ export class BookingService {
     if (dto.website) {
       // Robô: fingimos sucesso para não ensinar a ele como contornar.
       this.logger.warn(`Agendamento descartado (honeypot) na clínica ${clinic.id}`);
-      return { startsAt, endsAt: startsAt, professionalName: '', priceCents: null, paymentToken: null, professionalWhatsapp: null };
+      return { startsAt, endsAt: startsAt, professionalName: '', priceCents: null, paymentToken: null, professionalWhatsapp: null, pendingApproval: false };
     }
 
     await this.assertBookingLimits(clinic.id, dto.phone);
 
     const appointment = await serializable(this.prisma, async (tx) => {
-      const { slots, option } = await this.slotsFor(tx, clinic, dto.professionalId, ymd, dto.minutes);
+      const { slots, option, needsApproval } = await this.slotsFor(tx, clinic, dto.professionalId, ymd, dto.minutes);
       const slot = slots.find((s) => s.start.getTime() === startsAt.getTime());
       if (!slot) throw new ConflictException('Este horário não está mais disponível. Escolha outro.');
       await assertNoOverlap(tx, dto.professionalId, slot.start, slot.end);
@@ -125,24 +133,36 @@ export class BookingService {
           startsAt: slot.start,
           endsAt: slot.end,
           source: AppointmentSource.ONLINE,
+          status: needsApproval ? AppointmentStatus.PENDING : AppointmentStatus.SCHEDULED,
           // Com valor, o atendimento já entra como "A receber" (ou é pago agora pelo link).
           priceCents: option?.priceCents ?? null,
           // Divergências com o cadastro ficam para a clínica conferir (nunca aparecem na página pública).
           notes: warnings.length ? `Agendado pelo site — conferir: ${warnings.join(' ')}`.slice(0, 1000) : null,
         },
-        select: { id: true, patientId: true, startsAt: true, endsAt: true, priceCents: true, professional: { select: { name: true, whatsappPhone: true } } },
+        select: {
+          id: true,
+          patientId: true,
+          startsAt: true,
+          endsAt: true,
+          priceCents: true,
+          status: true,
+          professional: { select: { name: true, whatsappPhone: true } },
+        },
       });
       await this.audit.log({ clinicId: clinic.id, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: created.id, ip });
       return created;
     });
 
     // Paciente com pacote: a sessão entra nele (e não há o que pagar agora).
+    const pendingApproval = appointment.status === AppointmentStatus.PENDING;
     await syncPatientPackages(this.prisma, appointment.patientId);
-    await this.whatsapp.onBooked(appointment.id);
+    if (pendingApproval) await this.whatsapp.onBookingRequested(appointment.id);
+    else await this.whatsapp.onBooked(appointment.id);
 
     // A cobrança fica fora da transação: se falhar, o horário continua marcado (e "A receber").
+    // Com aprovação, o pagamento só depois de aprovado (pelo link pessoal do paciente).
     let paymentToken: string | null = null;
-    if (dto.payNow && appointment.priceCents && clinic.acceptsPayments) {
+    if (dto.payNow && !pendingApproval && appointment.priceCents && clinic.acceptsPayments) {
       paymentToken = await this.payments.createForOnlineBooking(clinic.id, appointment.id).catch((error: Error) => {
         this.logger.warn(`Cobrança do agendamento online não criada: ${error.message}`);
         return null;
@@ -155,6 +175,7 @@ export class BookingService {
       priceCents: appointment.priceCents,
       paymentToken,
       professionalWhatsapp: appointment.professional.whatsappPhone,
+      pendingApproval,
     };
   }
 
@@ -173,7 +194,7 @@ export class BookingService {
         clinicId,
         source: AppointmentSource.ONLINE,
         startsAt: { gt: new Date() },
-        status: { in: [AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED] },
+        status: { in: [AppointmentStatus.PENDING, AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED] },
         patient: { phone },
       },
     });
@@ -202,7 +223,7 @@ export class BookingService {
     professionalId: string,
     ymd: string,
     minutes?: number,
-  ): Promise<{ slots: Interval[]; option: DurationOption | null }> {
+  ): Promise<{ slots: Interval[]; option: DurationOption | null; needsApproval: boolean }> {
     const today = zonedParts(new Date(), clinic.timezone).ymd;
     if (ymd < today || ymd > addDaysYmd(today, MAX_DAYS_AHEAD)) {
       throw new BadRequestException(`Escolha uma data entre hoje e os próximos ${MAX_DAYS_AHEAD} dias`);
@@ -213,6 +234,7 @@ export class BookingService {
       select: {
         bookingPrice30Cents: true,
         bookingPrice60Cents: true,
+        bookingNeedsApproval: true,
         availability: { select: { weekday: true, startMinute: true, endMinute: true, slotMinutes: true } },
       },
     });
@@ -223,21 +245,19 @@ export class BookingService {
 
     const dayStart = zonedToUtc(ymd, 0, clinic.timezone);
     const dayEnd = zonedToUtc(addDaysYmd(ymd, 1), 0, clinic.timezone);
-    const busy = await db.appointment.findMany({
-      where: { professionalId, status: { notIn: FREE_SLOT_STATUSES }, startsAt: { lt: dayEnd }, endsAt: { gt: dayStart } },
-      select: { startsAt: true, endsAt: true },
-    });
+    // Sessões ativas e bloqueios de agenda (férias, feriados...) tiram os horários.
+    const busy = await busyIntervals(db, clinic.id, professionalId, dayStart, dayEnd);
 
     const slots = computeSlots({
       ymd,
       timeZone: clinic.timezone,
       availability: professional.availability,
-      busy: busy.map((b) => ({ start: b.startsAt, end: b.endsAt })),
+      busy,
       now: new Date(),
       minLeadMinutes: MIN_LEAD_MINUTES,
       durationMinutes: option?.minutes,
     });
-    return { slots, option };
+    return { slots, option, needsApproval: professional.bookingNeedsApproval };
   }
 
   /**

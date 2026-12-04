@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EntriesTable } from '@/features/finance/EntriesTable';
 import { EntryFormModal } from '@/features/finance/EntryFormModal';
 import { PatientFormModal } from '@/features/patients/PatientFormModal';
+import { PortalLinkButton } from '@/features/patients/PortalLinkModal';
 import { PrivacyPanel } from '@/features/patients/PrivacyPanel';
 import { PatientMessagesPanel } from '@/features/whatsapp/PatientMessagesPanel';
 import { PatientBillingPanel } from '@/features/patient-billing/PatientBillingPanel';
@@ -83,6 +84,7 @@ export function PatientDetailPage() {
                 <FileText className="size-4" /> Documentos
               </Link>
             )}
+            {!patient.archivedAt && !patient.anonymizedAt && <PortalLinkButton patientId={patient.id} />}
             {!patient.archivedAt && (
               <Button variant="secondary" onClick={() => setEditing(true)}>
                 <Pencil className="size-4" /> Editar

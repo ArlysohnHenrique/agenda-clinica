@@ -51,4 +51,8 @@ export class UpdateBookingOptionsDto {
   @ValidateIf((_, v) => v !== null)
   @Matches(/^[0-9()+ -]{8,20}$/, { message: 'WhatsApp inválido' })
   whatsappPhone: string | null;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Valor inválido' })
+  needsApproval?: boolean;
 }

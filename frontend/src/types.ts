@@ -1,6 +1,6 @@
 export type Role = 'ADMIN' | 'PROFESSIONAL' | 'RECEPTIONIST';
 
-export type AppointmentStatus = 'SCHEDULED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
+export type AppointmentStatus = 'PENDING' | 'SCHEDULED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
 
 export interface Me {
   id: string;
@@ -12,6 +12,8 @@ export interface Me {
   clinic: { id: string; name: string };
   /** Aparência escolhida em Minha conta. */
   theme?: 'CLASSIC' | 'SERENE';
+  /** Aprova os agendamentos feitos pelo site antes de confirmar. */
+  bookingNeedsApproval?: boolean;
   /** Mostra o atalho do painel da plataforma (o acesso é conferido no servidor). */
   platformAdmin?: boolean;
 }
@@ -178,7 +180,7 @@ export interface PublicClinic {
   timezone: string;
   /** A clínica recebe pagamentos online (Mercado Pago conectado). */
   acceptsPayments: boolean;
-  professionals: { id: string; name: string; specialty: string | null; durations: DurationOption[] }[];
+  professionals: { id: string; name: string; specialty: string | null; durations: DurationOption[]; needsApproval: boolean }[];
 }
 
 /** Duração que o paciente pode escolher no agendamento online e o valor dela. */
@@ -194,6 +196,8 @@ export interface BookingOptions {
   price30Cents: number | null;
   price60Cents: number | null;
   whatsappPhone: string | null;
+  /** Aprova os pedidos do site antes de confirmar. */
+  needsApproval: boolean;
 }
 
 /** Resposta do agendamento pela página pública. */
@@ -205,6 +209,8 @@ export interface BookingConfirmation {
   /** Token da página /pagar quando o paciente escolheu pagar agora. */
   paymentToken: string | null;
   professionalWhatsapp: string | null;
+  /** O profissional aprova antes: o horário fica reservado até a resposta. */
+  pendingApproval: boolean;
 }
 
 /** Dados profissionais impressos nos documentos (declaração, atestado, relatório, laudo, parecer, recibo). */
@@ -369,4 +375,56 @@ export interface PublicForm {
   intro: string;
   questions: FormQuestion[];
   status: 'PENDING' | 'ANSWERED' | 'EXPIRED';
+}
+
+/** Bloqueio de agenda (férias, feriado...). professional null: a clínica toda. */
+export interface ScheduleBlock {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+  reason: string;
+  professional: { id: string; name: string } | null;
+  /** Sessões que já estavam marcadas no período. */
+  affected: { id: string; startsAt: string; patientName: string; professionalName: string }[];
+}
+
+export interface WaitlistEntry {
+  id: string;
+  patient: { id: string; name: string; phone: string | null; whatsappOptIn: boolean };
+  professional: { id: string; name: string };
+  notes: string | null;
+  createdAt: string;
+  lastOfferAt: string | null;
+}
+
+/** Aprovar/recusar pedido do site: a sessão e se o paciente foi avisado. */
+export interface DecisionResult {
+  appointment: Appointment;
+  whatsapp: { sent: boolean; reason?: string };
+}
+
+export type PortalPaymentState = 'PAID' | 'PACKAGE' | 'MONTHLY' | 'DUE' | 'NONE';
+
+/** Página do link pessoal do paciente. */
+export interface PortalView {
+  clinicName: string;
+  timezone: string;
+  patientFirstName: string;
+  changeDeadlineHours: number;
+  sessions: {
+    id: string;
+    startsAt: string;
+    endsAt: string;
+    status: AppointmentStatus;
+    professionalName: string;
+    professionalWhatsapp: string | null;
+    videoCall: boolean;
+    meetingUrl: string | null;
+    canChange: boolean;
+    payment: PortalPaymentState;
+    priceCents: number | null;
+  }[];
+  charges: { title: string; baseCents: number; url: string }[];
+  forms: { title: string; url: string }[];
+  offers: { id: string; startsAt: string; endsAt: string; professionalName: string }[];
 }

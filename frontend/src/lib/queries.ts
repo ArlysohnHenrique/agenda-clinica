@@ -16,6 +16,8 @@ import type {
   ProfessionalProfile,
   TeamMember,
   FormRequest,
+  ScheduleBlock,
+  WaitlistEntry,
 } from '@/types';
 
 export const queryKeys = {
@@ -39,6 +41,9 @@ export const queryKeys = {
   patientBilling: (id: string) => ['patients', 'billing', id] as const,
   charges: ['finance', 'charges'] as const,
   forms: (patientId: string) => ['forms', patientId] as const,
+  pendingApprovals: ['appointments', 'pending'] as const,
+  scheduleBlocks: ['schedule-blocks'] as const,
+  waitlist: ['waitlist'] as const,
 };
 
 /** Cobrança do paciente: valor da sessão, mensalidade e pacotes. */
@@ -100,6 +105,26 @@ export function usePatientAppointments(patientId: string) {
     queryKey: queryKeys.patientAppointments(patientId),
     queryFn: () => api.get<Appointment[]>(`/appointments/by-patient/${patientId}`),
   });
+}
+
+export function usePendingApprovals(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.pendingApprovals,
+    queryFn: () => api.get<Appointment[]>('/appointments/pending'),
+    enabled,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useScheduleBlocks(from?: string) {
+  return useQuery({
+    queryKey: [...queryKeys.scheduleBlocks, from ?? 'now'],
+    queryFn: () => api.get<ScheduleBlock[]>(`/schedule-blocks${from ? `?from=${encodeURIComponent(from)}` : ''}`),
+  });
+}
+
+export function useWaitlist(enabled = true) {
+  return useQuery({ queryKey: queryKeys.waitlist, queryFn: () => api.get<WaitlistEntry[]>('/waitlist'), enabled });
 }
 
 export function useForms(patientId: string) {

@@ -25,6 +25,9 @@ import { PatientsModule } from './patients/patients.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PatientBillingModule } from './patient-billing/patient-billing.module';
 import { FormsModule } from './forms/forms.module';
+import { PortalModule } from './portal/portal.module';
+import { ScheduleBlocksModule } from './schedule-blocks/schedule-blocks.module';
+import { WaitlistModule } from './waitlist/waitlist.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RecordsModule } from './records/records.module';
 import { RemindersModule } from './reminders/reminders.module';
@@ -61,6 +64,9 @@ import { UsersModule } from './users/users.module';
     PaymentsModule,
     PatientBillingModule,
     FormsModule,
+    ScheduleBlocksModule,
+    WaitlistModule,
+    PortalModule,
     PlatformModule,
     BillingModule,
   ],

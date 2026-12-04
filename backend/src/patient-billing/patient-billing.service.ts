@@ -1,11 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
-import { AppointmentStatus, BillingMode, Clinic, PaymentKind, PaymentMethod, PaymentStatus, Prisma, Role } from '@prisma/client';
+import { BillingMode, Clinic, PaymentKind, PaymentMethod, PaymentStatus, Prisma, Role } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { LimitsService } from '../billing/limits.service';
 import { AuthUser } from '../common/auth-user';
 import { randomToken } from '../common/crypto';
+import { NOT_BOOKED_STATUSES } from '../common/scheduling';
 import { addMonthsYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { Env } from '../config/env';
 import { chargeAmounts, chargeTitle, PaymentsService } from '../payments/payments.service';
@@ -106,7 +107,7 @@ export class PatientBillingService {
       take: 10,
       include: {
         professional: { select: { id: true, name: true } },
-        appointments: { where: { status: { not: AppointmentStatus.CANCELED } }, select: { startsAt: true } },
+        appointments: { where: { status: { notIn: NOT_BOOKED_STATUSES } }, select: { startsAt: true } },
         payments: { where: { status: { not: 'CANCELED' } }, orderBy: { createdAt: 'desc' }, take: 1, include: chargeInclude },
       },
     });
@@ -343,7 +344,7 @@ export class PatientBillingService {
       where: { autoRenew: true, canceledAt: null, renewedAt: null, patient: { billingMode: 'PACKAGE', archivedAt: null, anonymizedAt: null } },
       include: {
         clinic: true,
-        _count: { select: { appointments: { where: { status: { not: AppointmentStatus.CANCELED }, startsAt: { lte: now } } } } },
+        _count: { select: { appointments: { where: { status: { notIn: NOT_BOOKED_STATUSES }, startsAt: { lte: now } } } } },
       },
     });
     for (const pkg of candidates.filter((p) => p._count.appointments >= p.sessions)) {

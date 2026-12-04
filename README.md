@@ -256,6 +256,13 @@ Na ficha do paciente, aba **Formulários** (profissional e administrador):
 - PHQ-9 com o item 9 (pensamentos de se ferir) acima de zero: aviso em vermelho para o profissional, e o paciente vê na hora os contatos do CVV (188) e do SAMU (192).
 - Mesma regra do prontuário: cada profissional vê só os formulários que enviou; nem o administrador vê os de outro profissional, e a recepção não tem acesso.
 
+### Agenda online completa: aprovação, bloqueios, lista de espera e link do paciente
+
+- **Aprovar os pedidos do site**: cada profissional liga em *Configurações > Minha conta* (o administrador também pode ligar em *Clínica > Agendamento online*). O pedido fica como **Aguardando aprovação** e reserva o horário; aparece no início e na agenda (borda roxa tracejada) com os botões **Aprovar** e **Recusar**. O paciente recebe a resposta pelo WhatsApp do sistema. Sem resposta até 2 horas antes, o pedido é cancelado sozinho e o paciente é avisado. O pagamento só é pedido depois da aprovação.
+- **Bloqueios** (botão na agenda): férias, feriados, cursos. Valem para um profissional ou para a clínica toda. Tiram os horários do site e impedem sessões novas no período; as sessões já marcadas continuam e são listadas para a equipe remarcar.
+- **Lista de espera** (botão na agenda): quando uma sessão do profissional é cancelada com mais de 2 horas de antecedência, todos da lista dele recebem o horário pelo WhatsApp (no máximo 3 avisos por dia por paciente). Quem marcar primeiro pelo link fica com o horário e sai da lista.
+- **Link do paciente** (botão na ficha): página `/paciente/<link>`, sem senha, mandada pelo WhatsApp ou copiada. O paciente vê as próximas sessões, entra na sala do Meet, paga, remarca ou cancela até 24 horas antes, responde formulários e pega horários da lista de espera. **Gerar novo link** desativa o anterior. O link também vai na confirmação da aprovação e nos avisos da lista de espera.
+
 ### Confirmação de e-mail no cadastro (Brevo)
 
 Sem configuração, o cadastro entra direto, como antes. Para pedir a confirmação do e-mail:

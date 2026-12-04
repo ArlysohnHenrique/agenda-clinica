@@ -26,8 +26,9 @@ import { VideoCallActions } from '@/features/agenda/VideoCallActions';
 import { formatPhone, STATUS_LABEL, STATUS_STYLE } from '@/lib/format';
 import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { api } from '@/lib/api';
-import { useAppointments } from '@/lib/queries';
-import type { AppointmentsSummary } from '@/types';
+import { useAppointments, usePendingApprovals } from '@/lib/queries';
+import type { Appointment, AppointmentsSummary } from '@/types';
+import { ApprovalActions } from '@/features/agenda/ApprovalActions';
 
 type Period = 'day' | 'month' | 'all';
 const PERIODS: { value: Period; label: string }[] = [
@@ -135,6 +136,8 @@ export function DashboardPage() {
         </div>
       </div>
 
+      <PendingApprovals onOpen={(appointment) => setModal({ mode: 'edit', appointment })} />
+
       <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard icon={CalendarDays} label={`Atendimentos ${suffix}`} value={value('appointments')} />
         <StatCard icon={CheckCircle2} label="Confirmados" value={value('confirmed')} />
@@ -239,4 +242,33 @@ function StatCard({ icon: Icon, label, value }: { icon: LucideIcon; label: strin
 
 function capitalizeFirst(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Pedidos feitos pelo site aguardando aprovação (some quando não há nenhum). */
+function PendingApprovals({ onOpen }: { onOpen: (appointment: Appointment) => void }) {
+  const { data = [] } = usePendingApprovals();
+  if (data.length === 0) return null;
+  return (
+    <Card className="mb-6 border-violet-200">
+      <div className="border-b border-violet-100 bg-violet-50 px-5 py-3">
+        <h2 className="font-semibold text-violet-900">
+          {data.length === 1 ? '1 pedido de agendamento aguardando aprovação' : `${data.length} pedidos de agendamento aguardando aprovação`}
+        </h2>
+        <p className="text-xs text-violet-800">Feitos pelo site. Sem resposta até 2 horas antes do horário, o pedido é cancelado sozinho.</p>
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {data.map((a) => (
+          <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+            <button type="button" onClick={() => onOpen(a)} className="min-w-0 flex-1 text-left">
+              <p className="font-medium text-slate-900 hover:text-brand-700">{a.patient.name}</p>
+              <p className="text-sm text-slate-500">
+                {capitalizeFirst(format(new Date(a.startsAt), "EEEE, d 'de' MMMM 'às' HH:mm", { locale: ptBR }))} · {a.professional.name}
+              </p>
+            </button>
+            <ApprovalActions appointment={a} />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
 }

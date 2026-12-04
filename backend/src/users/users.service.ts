@@ -87,6 +87,11 @@ export class UsersService {
     return user;
   }
 
+  async updateBookingApproval(actor: AuthUser, enabled: boolean): Promise<void> {
+    await this.prisma.user.update({ where: { id: actor.id }, data: { bookingNeedsApproval: enabled } });
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE_BOOKING_APPROVAL', entity: 'User', entityId: actor.id });
+  }
+
   async updateTheme(actor: AuthUser, theme: UiTheme): Promise<void> {
     await this.prisma.user.update({ where: { id: actor.id }, data: { theme } });
   }

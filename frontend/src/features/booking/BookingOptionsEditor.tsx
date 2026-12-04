@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Field';
+import { Checkbox, Input } from '@/components/ui/Field';
 import { api, ApiError } from '@/lib/api';
 import { centsToInput, parseMoney } from '@/lib/format';
 import { queryKeys } from '@/lib/queries';
@@ -33,8 +33,10 @@ function ProfessionalRow({ options, showName }: { options: BookingOptions; showN
   const [price30, setPrice30] = useState('');
   const [price60, setPrice60] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [needsApproval, setNeedsApproval] = useState(false);
 
   useEffect(() => {
+    setNeedsApproval(options.needsApproval);
     setPrice30(centsToInput(options.price30Cents));
     setPrice60(centsToInput(options.price60Cents));
     setWhatsapp(options.whatsappPhone ?? '');
@@ -44,11 +46,20 @@ function ProfessionalRow({ options, showName }: { options: BookingOptions; showN
   const cents60 = parseMoney(price60);
   const invalid = (c: number | null) => c !== null && (Number.isNaN(c) || c <= 0 || c > 10_000_000);
   const phoneInvalid = whatsapp.trim() !== '' && !/^\d{10,13}$/.test(whatsapp.replace(/\D/g, ''));
-  const dirty = cents30 !== options.price30Cents || cents60 !== options.price60Cents || whatsapp.trim() !== (options.whatsappPhone ?? '');
+  const dirty =
+    cents30 !== options.price30Cents ||
+    cents60 !== options.price60Cents ||
+    whatsapp.trim() !== (options.whatsappPhone ?? '') ||
+    needsApproval !== options.needsApproval;
 
   const save = useMutation({
     mutationFn: () =>
-      api.put<BookingOptions>(`/clinic/booking-options/${options.id}`, { price30Cents: cents30, price60Cents: cents60, whatsappPhone: whatsapp.trim() || null }),
+      api.put<BookingOptions>(`/clinic/booking-options/${options.id}`, {
+        price30Cents: cents30,
+        price60Cents: cents60,
+        whatsappPhone: whatsapp.trim() || null,
+        needsApproval,
+      }),
     onSuccess: (updated) => {
       queryClient.setQueryData<BookingOptions[]>(queryKeys.bookingOptions, (list) => list?.map((p) => (p.id === updated.id ? updated : p)));
       toast.success('Valores do agendamento online salvos');
@@ -80,9 +91,15 @@ function ProfessionalRow({ options, showName }: { options: BookingOptions; showN
         onChange={(e) => setWhatsapp(e.target.value)}
         error={phoneInvalid ? 'Informe o celular com DDD' : undefined}
       />
+      <Checkbox
+        label="Aprovar os pedidos antes de confirmar"
+        hint="O horário fica reservado como “Aguardando aprovação” até o profissional aprovar ou recusar."
+        checked={needsApproval}
+        onChange={(e) => setNeedsApproval(e.target.checked)}
+      />
       <p className="text-xs text-slate-500">Sem valores, o paciente não escolhe a duração e o horário segue a duração da agenda, sem valor.</p>
       <Button type="submit" size="sm" variant="secondary" loading={save.isPending} disabled={!dirty || invalid(cents30) || invalid(cents60) || phoneInvalid}>
-        Salvar valores
+        Salvar
       </Button>
     </form>
   );

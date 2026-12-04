@@ -16,6 +16,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
 import { PublicFormPage } from './pages/PublicFormPage';
 import { PublicPaymentPage } from './pages/PublicPaymentPage';
+import { PublicPortalPage } from './pages/PublicPortalPage';
 import { ReceiptPage } from './pages/ReceiptPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -29,6 +30,7 @@ export function App() {
       <Route path="/agendar/:slug" element={<PublicBookingPage />} />
       <Route path="/pagar/:token" element={<PublicPaymentPage />} />
       <Route path="/formulario/:token" element={<PublicFormPage />} />
+      <Route path="/paciente/:token" element={<PublicPortalPage />} />
       {/* Apresentação do sistema para quem ainda não tem conta. */}
       <Route path="/conheca" element={<LandingPage />} />
       <Route path="*" element={<PrivateApp />} />

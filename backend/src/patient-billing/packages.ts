@@ -1,4 +1,5 @@
-import { AppointmentStatus, Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { NOT_BOOKED_STATUSES } from '../common/scheduling';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -7,7 +8,7 @@ const LOOKBACK_MS = 24 * 3_600_000;
 
 /** Sessão que ainda não foi paga de nenhum jeito (nem sozinha, nem na mensalidade). */
 export const unpaidAppointment: Prisma.AppointmentWhereInput = {
-  status: { not: AppointmentStatus.CANCELED },
+  status: { notIn: NOT_BOOKED_STATUSES },
   financialEntries: { none: { type: 'INCOME', canceledAt: null } },
   paymentItems: { none: { payment: { status: { in: ['PENDING', 'PAID'] } } } },
   payments: { none: { status: 'PAID' } },
@@ -30,7 +31,7 @@ export async function syncPatientPackages(db: Db, patientId: string): Promise<vo
       sessions: true,
       professionalId: true,
       createdAt: true,
-      appointments: { where: { status: { not: AppointmentStatus.CANCELED } }, select: { id: true }, orderBy: { startsAt: 'asc' } },
+      appointments: { where: { status: { notIn: NOT_BOOKED_STATUSES } }, select: { id: true }, orderBy: { startsAt: 'asc' } },
     },
   });
 

@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentStatus, Prisma, Role } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
-import { assertNoOverlap, FREE_SLOT_STATUSES, hasOverlap, serializable, Tx } from '../common/scheduling';
+import { assertNotBlocked, assertNoOverlap, findBlock, FREE_SLOT_STATUSES, hasOverlap, serializable, Tx } from '../common/scheduling';
 import { addDaysYmd, addMonthsYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { AppointmentSnapshot, GoogleService } from '../google/google.service';
 import { SendNowResult, WaOutboxService } from '../whatsapp/wa-outbox.service';
@@ -78,9 +79,20 @@ const appointmentSelect = {
 
 export type AppointmentView = Prisma.AppointmentGetPayload<{ select: typeof appointmentSelect }>;
 
+/** Resultado de aprovar ou recusar um pedido do site: a sessão e se o paciente foi avisado pelo WhatsApp. */
+export interface DecisionResult {
+  appointment: AppointmentView;
+  whatsapp: SendNowResult;
+}
+
+/** Pedido do site sem resposta até tantas horas antes do horário é cancelado sozinho. */
+const PENDING_DEADLINE_MS = 2 * 3_600_000;
+
 
 @Injectable()
 export class AppointmentsService {
+  private readonly logger = new Logger(AppointmentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -168,6 +180,7 @@ export class AppointmentsService {
       const patient = await this.assertPatientAvailable(tx, actor.clinicId, dto.patientId);
       await this.assertProfessionalValid(tx, actor.clinicId, dto.professionalId);
       await assertNoOverlap(tx, dto.professionalId, startsAt, endsAt);
+      await assertNotBlocked(tx, actor.clinicId, dto.professionalId, startsAt, endsAt);
       return tx.appointment.create({
         data: {
           clinicId: actor.clinicId,
@@ -213,13 +226,17 @@ export class AppointmentsService {
       const free: Date[] = [];
       const busy: Date[] = [];
       for (const start of starts) {
-        if (await hasOverlap(tx, dto.professionalId, start, new Date(start.getTime() + duration))) busy.push(start);
+        const end = new Date(start.getTime() + duration);
+        // Ocupado: outra sessão ou agenda bloqueada (férias, feriado...).
+        if ((await hasOverlap(tx, dto.professionalId, start, end)) || (await findBlock(tx, actor.clinicId, dto.professionalId, start, end))) busy.push(start);
         else free.push(start);
       }
       const skipped = busy.map((d) => formatLocal(d, clinic.timezone));
       if (free.length === 0) throw new ConflictException('Todos os horários da repetição já estão ocupados');
       if (busy.length > 0 && !dto.skipConflicts) {
-        throw new ConflictException(`O profissional já tem atendimento em: ${skipped.join('; ')}. Escolha outro horário ou marque "Pular horários ocupados".`);
+        throw new ConflictException(
+          `O profissional já tem atendimento ou a agenda está bloqueada em: ${skipped.join('; ')}. Escolha outro horário ou marque "Pular horários ocupados".`,
+        );
       }
 
       await tx.appointment.createMany({
@@ -286,8 +303,14 @@ export class AppointmentsService {
       this.assertCanActFor(actor, professionalId);
       if (dto.patientId) await this.assertPatientAvailable(tx, actor.clinicId, patientId);
       if (dto.professionalId) await this.assertProfessionalValid(tx, actor.clinicId, professionalId);
+      if (status === AppointmentStatus.PENDING && current.status !== AppointmentStatus.PENDING) {
+        throw new BadRequestException('"Aguardando aprovação" é só para os pedidos feitos pelo site');
+      }
       if (!FREE_SLOT_STATUSES.includes(status)) {
         await assertNoOverlap(tx, professionalId, startsAt, endsAt, id);
+        // Mudou o horário ou o profissional: não pode cair num bloqueio de agenda.
+        const moved = startsAt.getTime() !== current.startsAt.getTime() || endsAt.getTime() !== current.endsAt.getTime() || professionalId !== current.professionalId;
+        if (moved) await assertNotBlocked(tx, actor.clinicId, professionalId, startsAt, endsAt);
       }
 
       return tx.appointment.update({
@@ -336,6 +359,61 @@ export class AppointmentsService {
     const snapshot = before as AppointmentSnapshot | null;
     if (snapshot?.googleEventId) await this.google.syncAfterUpdate(snapshot);
     return this.prisma.appointment.findUniqueOrThrow({ where: { id }, select: appointmentSelect });
+  }
+
+  // ---------- pedidos do site com aprovação ----------
+
+  /** Pedidos feitos pelo site aguardando aprovação (profissional vê só os seus). */
+  listPending(actor: AuthUser): Promise<AppointmentView[]> {
+    return this.prisma.appointment.findMany({
+      where: {
+        clinicId: actor.clinicId,
+        status: AppointmentStatus.PENDING,
+        startsAt: { gt: new Date() },
+        ...(actor.role === Role.PROFESSIONAL && { professionalId: actor.id }),
+      },
+      select: appointmentSelect,
+      orderBy: { startsAt: 'asc' },
+      take: 100,
+    });
+  }
+
+  /** Aprova (vira "Agendado") ou recusa (vira "Cancelado") o pedido; o paciente recebe a resposta pelo WhatsApp. */
+  async decide(actor: AuthUser, id: string, approve: boolean): Promise<DecisionResult> {
+    const current = await this.prisma.appointment.findFirst({ where: { id, clinicId: actor.clinicId }, select: { id: true, professionalId: true, status: true, patientId: true } });
+    if (!current) throw new NotFoundException('Agendamento não encontrado');
+    this.assertCanActFor(actor, current.professionalId);
+    const { count } = await this.prisma.appointment.updateMany({
+      where: { id, status: AppointmentStatus.PENDING },
+      data: { status: approve ? AppointmentStatus.SCHEDULED : AppointmentStatus.CANCELED },
+    });
+    if (!count) throw new BadRequestException('Este pedido já foi respondido');
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: approve ? 'APPROVE_BOOKING' : 'DECLINE_BOOKING', entity: 'Appointment', entityId: id });
+    await syncPatientPackages(this.prisma, current.patientId);
+    const whatsapp = await this.whatsapp.sendBookingDecision(id, approve);
+    return { appointment: await this.prisma.appointment.findUniqueOrThrow({ where: { id }, select: appointmentSelect }), whatsapp };
+  }
+
+  /** Pedido sem resposta até 2 horas antes do horário: cancela e avisa o paciente. */
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async expirePending(now = new Date()): Promise<number> {
+    try {
+      const expired = await this.prisma.appointment.findMany({
+        where: { status: AppointmentStatus.PENDING, startsAt: { lte: new Date(now.getTime() + PENDING_DEADLINE_MS) } },
+        select: { id: true, clinicId: true },
+        take: 200,
+      });
+      for (const a of expired) {
+        const { count } = await this.prisma.appointment.updateMany({ where: { id: a.id, status: AppointmentStatus.PENDING }, data: { status: AppointmentStatus.CANCELED } });
+        if (!count) continue;
+        await this.audit.log({ clinicId: a.clinicId, action: 'EXPIRE_BOOKING', entity: 'Appointment', entityId: a.id });
+        await this.whatsapp.onBookingExpired(a.id);
+      }
+      return expired.length;
+    } catch (error) {
+      this.logger.warn(`Falha ao cancelar pedidos sem resposta: ${(error as Error).message}`);
+      return 0;
+    }
   }
 
   /** Cria (ou devolve) a sala do Google Meet exclusiva do atendimento. */

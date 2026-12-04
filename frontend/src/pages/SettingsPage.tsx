@@ -11,6 +11,7 @@ import { AppearanceCard } from '@/features/appearance/AppearanceCard';
 import { GoogleConnectCard } from '@/features/agenda/GoogleConnectCard';
 import { AvailabilityEditor } from '@/features/availability/AvailabilityEditor';
 import { CalendarFeedCard } from '@/features/calendar/CalendarFeedCard';
+import { BookingApprovalCard } from '@/features/booking/BookingApprovalCard';
 import { ProfessionalProfileCard } from '@/features/documents/ProfessionalProfileCard';
 import { api, ApiError } from '@/lib/api';
 import { ROLE_LABEL } from '@/lib/format';
@@ -121,6 +122,7 @@ export function SettingsPage() {
             <AvailabilityEditor userId={user.id} />
           </Card>
           <div className="space-y-6 lg:col-span-2">
+            <BookingApprovalCard />
             <GoogleConnectCard />
             <CalendarFeedCard />
           </div>

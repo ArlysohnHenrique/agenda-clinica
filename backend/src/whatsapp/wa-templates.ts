@@ -17,6 +17,11 @@ export const TEMPLATE_KEYS = [
   'MONTHLY_CHARGE',
   'PACKAGE_CHARGE',
   'FORM_LINK',
+  'BOOKING_PENDING',
+  'BOOKING_APPROVED',
+  'BOOKING_DECLINED',
+  'WAITLIST_OFFER',
+  'PORTAL_LINK',
   'REPLY_CONFIRMED',
   'REPLY_CANCELED',
   'REPLY_RESCHEDULE',
@@ -57,6 +62,7 @@ export const PLACEHOLDERS = {
   quantidade: { label: 'Quantas sessões tem o pacote', example: '4' },
   formulario: { label: 'Nome do formulário', example: 'Ficha de anamnese' },
   link_formulario: { label: 'Link para responder o formulário', example: 'https://exemplo.com/formulario/abc123' },
+  link_paciente: { label: 'Link pessoal do paciente (ver, remarcar, cancelar e pagar as sessões)', example: 'https://exemplo.com/paciente/abc123' },
 } satisfies Record<string, PlaceholderDef>;
 export type Placeholder = keyof typeof PLACEHOLDERS;
 
@@ -181,6 +187,52 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
     defaults: [
       `Olá, {nome}! {profissional} pediu para você responder: *{formulario}*. Leva poucos minutos e as respostas vão direto para o(a) profissional, com sigilo.\n\n{link_formulario}\n\n${FOOTER}`,
       `Oi, {nome}! Antes da próxima sessão, {profissional} pediu que você responda: *{formulario}*. As respostas são sigilosas e vão só para o(a) profissional.\n\n{link_formulario}\n\n${FOOTER}`,
+    ],
+  },
+  BOOKING_PENDING: {
+    label: 'Pedido de agendamento recebido (com aprovação)',
+    description: 'Sai quando o paciente marca pelo site com um profissional que aprova antes. O horário fica reservado até a resposta.',
+    placeholders: SESSION,
+    defaults: [
+      `Olá, {nome}! Recebemos o seu pedido de sessão com {profissional} para *{dia} às {hora}*. O horário fica reservado e você recebe a confirmação por aqui assim que for aprovado.\n\n${FOOTER}`,
+      `Oi, {nome}! Seu pedido de horário com {profissional} (*{dia} às {hora}*) chegou. Assim que for aprovado, avisamos por aqui.\n\n${FOOTER}`,
+    ],
+  },
+  BOOKING_APPROVED: {
+    label: 'Agendamento aprovado',
+    description: 'Sai quando o profissional aprova o pedido feito pelo site. Leva o link pessoal do paciente.',
+    placeholders: [...SESSION, 'link_sala', 'link_paciente'],
+    required: ['link_paciente'],
+    defaults: [
+      `Olá, {nome}! Sua sessão com {profissional} está confirmada para *{dia} às {hora}*.\n\n{link_sala}\n\nPara ver, remarcar ou pagar as suas sessões:\n{link_paciente}\n\n${FOOTER}`,
+      `Oi, {nome}! Pedido aprovado: sessão com {profissional} *{dia} às {hora}*.\n\n{link_sala}\n\nSuas sessões, remarcação e pagamento:\n{link_paciente}\n\n${FOOTER}`,
+    ],
+  },
+  BOOKING_DECLINED: {
+    label: 'Pedido de agendamento não aprovado',
+    description: 'Sai quando o profissional recusa o pedido ou quando ninguém responde até 2 horas antes do horário.',
+    placeholders: SESSION,
+    defaults: [
+      `Olá, {nome}! Infelizmente não foi possível confirmar a sessão com {profissional} de {dia} às {hora}. Para marcar outro horário, fale com a clínica.\n\n${FOOTER}`,
+    ],
+  },
+  WAITLIST_OFFER: {
+    label: 'Lista de espera: horário livre',
+    description: 'Sai para todos da lista de espera do profissional quando uma sessão é cancelada. Quem marcar primeiro pelo link fica com o horário.',
+    placeholders: [...SESSION, 'link_paciente'],
+    required: ['link_paciente'],
+    defaults: [
+      `Olá, {nome}! Abriu um horário com {profissional}: *{dia} às {hora}*. Se quiser, é só marcar pelo link (quem marcar primeiro fica com o horário):\n{link_paciente}\n\n${FOOTER}`,
+      `Oi, {nome}! Você está na lista de espera de {profissional} e vagou um horário: *{dia} às {hora}*. Para ficar com ele, marque pelo link antes que outra pessoa marque:\n{link_paciente}\n\n${FOOTER}`,
+    ],
+  },
+  PORTAL_LINK: {
+    label: 'Link pessoal do paciente',
+    description: 'Sai quando a equipe envia o link pessoal na ficha do paciente.',
+    placeholders: ['nome', 'clinica', 'contato', 'telefone_clinica', 'link_paciente'],
+    required: ['link_paciente'],
+    defaults: [
+      `Olá, {nome}! Este é o seu link pessoal da {clinica}: por ele você vê as suas sessões, remarca, cancela e paga.\n{link_paciente}\n\nNão compartilhe este link.\n\n${FOOTER}`,
     ],
   },
   REPLY_CONFIRMED: {

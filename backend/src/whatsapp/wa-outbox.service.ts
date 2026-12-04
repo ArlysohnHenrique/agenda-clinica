@@ -10,6 +10,8 @@ import { ConfigService } from '@nestjs/config';
 import { Env } from '../config/env';
 import { InboundMessage, sleep, WaConnectionService } from './wa-connection.service';
 import { FORM_DEFS } from '../forms/form-defs';
+import { ensurePortalToken, portalUrl } from '../portal/portal-token';
+import { findBlock, hasOverlap } from '../common/scheduling';
 import { TemplateKey } from './wa-templates';
 import { WaTemplatesService } from './wa-templates.service';
 import { describeWhen, jidPhone, MessageContext, parseReply, phoneKey, templateValues, toInternationalBR } from './wa-text';
@@ -30,13 +32,46 @@ const STALE_AFTER: Partial<Record<WaKind, number>> = {
   MONTHLY_CHARGE: 2 * HOUR,
   PACKAGE_CHARGE: 2 * HOUR,
   FORM_LINK: 2 * HOUR,
+  BOOKING_PENDING: 12 * HOUR,
+  BOOKING_APPROVED: 12 * HOUR,
+  BOOKING_DECLINED: 12 * HOUR,
+  WAITLIST_OFFER: 3 * HOUR,
+  PORTAL_LINK: 2 * HOUR,
 };
 /** Mensagens que a equipe manda na hora, por um botão (não dependem das mensagens automáticas ligadas). */
-const ON_DEMAND = [WaKind.PAYMENT, WaKind.MEETING_LINK, WaKind.REMINDER_MANUAL, WaKind.MONTHLY_CHARGE, WaKind.PACKAGE_CHARGE, WaKind.FORM_LINK];
+const ON_DEMAND: WaKind[] = [
+  WaKind.PAYMENT,
+  WaKind.MEETING_LINK,
+  WaKind.REMINDER_MANUAL,
+  WaKind.MONTHLY_CHARGE,
+  WaKind.PACKAGE_CHARGE,
+  WaKind.FORM_LINK,
+  WaKind.BOOKING_APPROVED,
+  WaKind.BOOKING_DECLINED,
+  WaKind.PORTAL_LINK,
+];
+/**
+ * Mensagens que respondem a algo que o paciente ou a equipe fez (pedido de horário, lista de espera, botões):
+ * não dependem das mensagens automáticas ligadas na clínica, só do plano e da autorização do paciente.
+ */
+const TRANSACTIONAL = [...ON_DEMAND, WaKind.BOOKING_PENDING, WaKind.WAITLIST_OFFER] as const;
+type TransactionalKind =
+  | 'PAYMENT'
+  | 'MEETING_LINK'
+  | 'REMINDER_MANUAL'
+  | 'MONTHLY_CHARGE'
+  | 'PACKAGE_CHARGE'
+  | 'FORM_LINK'
+  | 'BOOKING_APPROVED'
+  | 'BOOKING_DECLINED'
+  | 'PORTAL_LINK'
+  | 'BOOKING_PENDING'
+  | 'WAITLIST_OFFER';
+const isTransactional = (kind: WaKind): kind is TransactionalKind => (TRANSACTIONAL as readonly WaKind[]).includes(kind);
+/** Mensagens que levam o link pessoal do paciente. */
+const PORTAL_KINDS: WaKind[] = [WaKind.BOOKING_APPROVED, WaKind.WAITLIST_OFFER, WaKind.PORTAL_LINK];
 /** Cobranças: o link e os valores vêm da cobrança (Payment) na hora do envio. */
 const CHARGE_KINDS: WaKind[] = [WaKind.PAYMENT, WaKind.MONTHLY_CHARGE, WaKind.PACKAGE_CHARGE];
-type OnDemandKind = (typeof ON_DEMAND)[number];
-const isOnDemand = (kind: WaKind): kind is OnDemandKind => (ON_DEMAND as WaKind[]).includes(kind);
 const REMINDER_KINDS: WaKind[] = [WaKind.REMINDER_24H, WaKind.REMINDER_2H, WaKind.REMINDER_MANUAL];
 /** Mensagem pedida por um botão é enviada na hora pela própria requisição; a rodada de envio só pega as que ficaram para trás. */
 const PAYMENT_GRACE_MS = 2 * 60_000;
@@ -53,7 +88,7 @@ const BIRTHDAY_HOUR = 9;
 export type WaPrefKey = 'booked' | 'reminder24h' | 'reminder2h' | 'canceled' | 'birthday';
 export type WaPrefs = Partial<Record<WaPrefKey, boolean>>;
 
-const PREF_OF: Record<Exclude<WaKind, OnDemandKind>, WaPrefKey> = {
+const PREF_OF: Record<Exclude<WaKind, TransactionalKind>, WaPrefKey> = {
   BOOKED: 'booked',
   REMINDER_24H: 'reminder24h',
   REMINDER_2H: 'reminder2h',
@@ -72,6 +107,8 @@ const clinicCanSend = (now: Date): Prisma.ClinicWhereInput => ({
   plan: { not: 'FREE' },
   OR: [{ planExpiresAt: null }, { planExpiresAt: { gt: now } }],
 });
+/** Plano pago válido (para as mensagens que não dependem dos lembretes ligados). */
+const clinicPlanValid = (now: Date): Prisma.ClinicWhereInput => ({ plan: { not: 'FREE' }, OR: [{ planExpiresAt: null }, { planExpiresAt: { gt: now } }] });
 const patientCanReceive: Prisma.PatientWhereInput = { whatsappOptIn: true, phone: { not: null }, anonymizedAt: null, archivedAt: null };
 
 const messageInclude = {
@@ -155,6 +192,71 @@ export class WaOutboxService implements OnModuleInit {
   /** Horário mudou: avisa o novo horário (e os lembretes recomeçam, porque a chave deles inclui o horário). */
   async onRescheduled(appointmentId: string): Promise<void> {
     await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.RESCHEDULED, dedupeKey: `RESCHEDULED:${a.id}:${a.startsAt.getTime()}` }));
+  }
+
+  /** Pedido feito pelo site com profissional que aprova antes: avisa que o horário ficou reservado. */
+  async onBookingRequested(appointmentId: string): Promise<void> {
+    await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.BOOKING_PENDING, dedupeKey: `BOOKING_PENDING:${a.id}` }), false);
+  }
+
+  /** Pedido não aprovado a tempo (cancelado pelo sistema): avisa o paciente pela fila. */
+  async onBookingExpired(appointmentId: string): Promise<void> {
+    await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.BOOKING_DECLINED, dedupeKey: `BOOKING_DECLINED:${a.id}` }), false);
+  }
+
+  /** O profissional aprovou ou recusou o pedido: avisa na hora e devolve se saiu. */
+  sendBookingDecision(appointmentId: string, approved: boolean): Promise<SendNowResult> {
+    return this.sendNow(approved ? WaKind.BOOKING_APPROVED : WaKind.BOOKING_DECLINED, appointmentId);
+  }
+
+  /** Horário livre: avisa os pacientes da lista de espera (quem marcar primeiro leva). */
+  async offerToWaitlist(appointmentId: string, patientIds: string[]): Promise<number> {
+    if (!this.active || !patientIds.length) return 0;
+    try {
+      const now = new Date();
+      const appointment = await this.prisma.appointment.findFirst({ where: { id: appointmentId, clinic: clinicPlanValid(now) }, select: { clinicId: true } });
+      if (!appointment) return 0;
+      const patients = await this.prisma.patient.findMany({ where: { id: { in: patientIds }, ...patientCanReceive }, select: { id: true } });
+      if (!patients.length) return 0;
+      const { count } = await this.prisma.whatsAppMessage.createMany({
+        data: patients.map((p) => ({
+          clinicId: appointment.clinicId,
+          patientId: p.id,
+          appointmentId,
+          kind: WaKind.WAITLIST_OFFER,
+          dedupeKey: `WAITLIST_OFFER:${appointmentId}:${p.id}`,
+        })),
+        skipDuplicates: true,
+      });
+      return count;
+    } catch (error) {
+      this.logger.warn(`Falha ao avisar a lista de espera: ${(error as Error).message}`);
+      return 0;
+    }
+  }
+
+  /** Link pessoal do paciente: manda na hora (botão na ficha). */
+  async sendPortalLink(patientId: string): Promise<SendNowResult> {
+    if (!this.active) return { sent: false, reason: 'O WhatsApp do sistema não está ligado' };
+    if (!this.connection.isOpen) return { sent: false, reason: 'O WhatsApp do sistema está desconectado' };
+    try {
+      const now = new Date();
+      const patient = await this.prisma.patient.findUnique({
+        where: { id: patientId },
+        select: { clinicId: true, whatsappOptIn: true, phone: true, anonymizedAt: true, archivedAt: true, clinic: { select: { plan: true, planExpiresAt: true } } },
+      });
+      if (!patient) return { sent: false, reason: 'Paciente não encontrado' };
+      const blocked = this.cannotSend(patient.clinic, patient, now);
+      if (blocked) return { sent: false, reason: blocked };
+      const created = await this.prisma.whatsAppMessage.create({
+        data: { clinicId: patient.clinicId, patientId, kind: WaKind.PORTAL_LINK, dedupeKey: `PORTAL_LINK:${patientId}:${now.getTime()}` },
+        include: messageInclude,
+      });
+      return await this.sendAndReport(created);
+    } catch (error) {
+      this.logger.warn(`Falha ao enviar o link do paciente: ${(error as Error).message}`);
+      return { sent: false, reason: 'Não foi possível enviar pelo WhatsApp do sistema' };
+    }
   }
 
   /** Cobrança: manda o link de pagamento na hora (a equipe clicou em "enviar cobrança"). */
@@ -286,7 +388,10 @@ export class WaOutboxService implements OnModuleInit {
       if (!appointment) return { sent: false, reason: 'Atendimento não encontrado' };
       const blocked = this.cannotSend(appointment.clinic, appointment.patient, now);
       if (blocked) return { sent: false, reason: blocked };
-      if (kind !== WaKind.PAYMENT) {
+      if (kind === WaKind.BOOKING_DECLINED) {
+        if (appointment.status !== AppointmentStatus.CANCELED) return { sent: false, reason: 'O pedido não foi recusado' };
+        if (appointment.startsAt <= now) return { sent: false, reason: 'O horário do atendimento já passou' };
+      } else if (kind !== WaKind.PAYMENT) {
         if (!OPEN.includes(appointment.status)) return { sent: false, reason: 'O atendimento não está marcado' };
         if (appointment.startsAt <= now) return { sent: false, reason: 'O horário do atendimento já passou' };
       }
@@ -312,12 +417,16 @@ export class WaOutboxService implements OnModuleInit {
     }
   }
 
-  private async enqueueFor(ids: string[], build: (a: { id: string; startsAt: Date }) => { kind: WaKind; dedupeKey: string }): Promise<void> {
+  private async enqueueFor(
+    ids: string[],
+    build: (a: { id: string; startsAt: Date }) => { kind: WaKind; dedupeKey: string },
+    needsReminders = true,
+  ): Promise<void> {
     if (!this.active) return;
     try {
       const now = new Date();
       const appointments = await this.prisma.appointment.findMany({
-        where: { id: { in: ids }, clinic: clinicCanSend(now), patient: patientCanReceive },
+        where: { id: { in: ids }, clinic: needsReminders ? clinicCanSend(now) : clinicPlanValid(now), patient: patientCanReceive },
         select: { id: true, clinicId: true, patientId: true, startsAt: true },
       });
       const rows = appointments
@@ -511,6 +620,21 @@ export class WaOutboxService implements OnModuleInit {
         formUrl: `${this.config.get('FRONTEND_URL', { infer: true })}/formulario/${form.token}`,
       };
     }
+    if (message.kind === 'WAITLIST_OFFER') {
+      const offer = message.appointmentId ? await this.prisma.waitlistOffer.findUnique({ where: { appointmentId: message.appointmentId } }) : null;
+      const taken =
+        !offer ||
+        offer.claimedAt ||
+        (await hasOverlap(this.prisma, offer.professionalId, offer.startsAt, offer.endsAt)) ||
+        (await findBlock(this.prisma, offer.clinicId, offer.professionalId, offer.startsAt, offer.endsAt));
+      if (taken) {
+        await this.prisma.whatsAppMessage.update({ where: { id: message.id }, data: { status: 'SKIPPED', error: 'O horário já foi ocupado' } });
+        return false;
+      }
+    }
+    if (PORTAL_KINDS.includes(message.kind)) {
+      ctx.portalUrl = portalUrl(this.config.get('FRONTEND_URL', { infer: true }), await ensurePortalToken(this.prisma, message.patientId));
+    }
     const text = this.templates.render(this.templateKey(message), templateValues(ctx, message.kind === 'REMINDER_2H' ? 'short' : 'full'));
     const to = toInternationalBR(message.patient.phone ?? '');
     try {
@@ -542,12 +666,21 @@ export class WaOutboxService implements OnModuleInit {
     if (stale && now.getTime() - m.createdAt.getTime() > stale) return 'Expirou (WhatsApp estava desconectado)';
     const { clinic, patient, appointment } = m;
     if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) return 'Plano sem lembretes';
-    if (isOnDemand(m.kind)) {
-      // Enviada a pedido da equipe: não depende das mensagens automáticas ligadas.
+    if (isTransactional(m.kind)) {
+      // Resposta a algo que o paciente ou a equipe fez: não depende das mensagens automáticas ligadas.
       if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
-      if (m.kind === 'MONTHLY_CHARGE' || m.kind === 'PACKAGE_CHARGE' || m.kind === 'FORM_LINK') return null;
+      if (m.kind === 'MONTHLY_CHARGE' || m.kind === 'PACKAGE_CHARGE' || m.kind === 'FORM_LINK' || m.kind === 'PORTAL_LINK') return null;
       if (!appointment) return 'Atendimento não existe mais';
       if (m.kind === 'PAYMENT') return appointment.status === AppointmentStatus.CANCELED ? 'Atendimento cancelado' : null;
+      if (m.kind === 'BOOKING_DECLINED' || m.kind === 'WAITLIST_OFFER') {
+        // A sessão cancelada é a referência do horário (recusado ou que ficou livre).
+        if (appointment.status !== AppointmentStatus.CANCELED) return 'A sessão não está mais cancelada';
+        return appointment.startsAt.getTime() - now.getTime() <= HOUR ? 'Horário já passou' : null;
+      }
+      if (m.kind === 'BOOKING_PENDING') {
+        if (appointment.status !== AppointmentStatus.PENDING) return 'O pedido já foi respondido';
+        return appointment.startsAt <= now ? 'Horário já passou' : null;
+      }
       if (!OPEN.includes(appointment.status)) return 'Atendimento não está mais marcado';
       if (appointment.startsAt <= now) return 'Horário já passou';
       if (m.kind === 'MEETING_LINK' && (!appointment.videoCall || !appointment.meetingUrl)) return 'Sessão sem sala do Meet';

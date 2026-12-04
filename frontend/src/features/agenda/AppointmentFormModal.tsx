@@ -20,6 +20,7 @@ import { showSendResult, type SendNowResult } from '@/features/whatsapp/sendResu
 import { isWithinAvailability } from './availability';
 import { PatientPicker } from './PatientPicker';
 import { VideoCallActions } from './VideoCallActions';
+import { ApprovalActions } from './ApprovalActions';
 
 const METHODS = Object.keys(METHOD_LABEL) as PaymentMethod[];
 const FORM_ID = 'appointment-form';
@@ -53,7 +54,7 @@ const schema = z.object({
   date: z.string().min(1, 'Informe a data'),
   time: z.string().regex(/^\d{2}:\d{2}$/, 'Informe o horário'),
   duration: z.coerce.number().int().min(5).max(720),
-  status: z.enum(['SCHEDULED', 'CONFIRMED', 'COMPLETED', 'CANCELED', 'NO_SHOW']),
+  status: z.enum(['PENDING', 'SCHEDULED', 'CONFIRMED', 'COMPLETED', 'CANCELED', 'NO_SHOW']),
   notes: z.string().max(1000, 'Máximo de 1000 caracteres'),
   price: z
     .string()
@@ -243,6 +244,14 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
     // Os atalhos (recebimento, cobrança, sala do Meet) abrem outras janelas com formulários próprios:
     // ficam FORA deste formulário, porque formulário dentro de formulário faz o navegador enviar o errado.
     <div className="space-y-4">
+      {editing?.status === 'PENDING' && (
+        <div className="space-y-2 rounded-xl border border-violet-200 bg-violet-50 p-3">
+          <p className="text-sm text-violet-900">
+            <strong>Pedido feito pelo site, aguardando aprovação.</strong> O horário está reservado. Sem resposta até 2 horas antes, o pedido é cancelado sozinho.
+          </p>
+          <ApprovalActions appointment={editing} onDone={onDone} />
+        </div>
+      )}
       <form id={FORM_ID} onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <Controller
           control={control}
@@ -299,7 +308,8 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
 
         {editing && (
           <Select label="Situação" {...register('status')}>
-            {STATUSES.map((s) => (
+            {/* "Aguardando aprovação" só existe nos pedidos do site (aprovar/recusar pelos botões acima). */}
+            {STATUSES.filter((s) => s !== 'PENDING' || editing.status === 'PENDING').map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABEL[s]}
               </option>

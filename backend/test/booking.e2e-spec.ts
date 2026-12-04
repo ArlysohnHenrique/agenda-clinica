@@ -137,7 +137,7 @@ describe('agendamento online (e2e)', () => {
       .expect(201);
     await other.put(`/api/clinic/booking-options/${professionalId}`).set(H).send({ price30Cents: 1, price60Cents: 1, whatsappPhone: null }).expect(404);
     const list = await admin.get('/api/clinic/booking-options').expect(200);
-    expect(list.body).toEqual([{ id: professionalId, name: 'Dra. Agenda', price30Cents: 5000, price60Cents: 8000, whatsappPhone: '(11) 98888-7777' }]);
+    expect(list.body).toEqual([{ id: professionalId, name: 'Dra. Agenda', price30Cents: 5000, price60Cents: 8000, whatsappPhone: '(11) 98888-7777', needsApproval: false }]);
   });
 
   it('pagar agora: com o Mercado Pago conectado, devolve a página de pagamento e o WhatsApp do profissional', async () => {
