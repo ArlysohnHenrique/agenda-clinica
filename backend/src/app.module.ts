@@ -19,6 +19,7 @@ import { FinanceModule } from './finance/finance.module';
 import { GoogleModule } from './google/google.module';
 import { HealthController } from './health.controller';
 import { DemoModule } from './demo/demo.module';
+import { EmailModule } from './email/email.module';
 import { MaintenanceModule } from './maintenance/maintenance.module';
 import { PatientsModule } from './patients/patients.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -50,6 +51,7 @@ import { UsersModule } from './users/users.module';
     RemindersModule,
     MaintenanceModule,
     DemoModule,
+    EmailModule,
     PaymentsModule,
   ],
   controllers: [HealthController],

@@ -1,11 +1,14 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, Role } from '@prisma/client';
 import { createHmac, randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AccessTokenPayload } from '../common/auth-user';
+import { randomToken, sha256Hex } from '../common/crypto';
 import { Env } from '../config/env';
+import { EmailService } from '../email/email.service';
+import { accountExistsMessage, verifyEmailMessage } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto, RegisterDto } from './auth.dto';
 import { LoginAttempts } from './login-attempts';
@@ -18,6 +21,12 @@ import { DemoService } from '../demo/demo.service';
  * cookies novos pela outra requisição, então não devemos apagá-los.
  */
 export class RefreshRaceException extends UnauthorizedException {}
+
+/** Validade do link de confirmação do cadastro. */
+const EMAIL_TOKEN_TTL_MS = 24 * 3_600_000;
+
+/** Resultado do cadastro: entra direto (sem confirmação de e-mail) ou aguarda a confirmação. */
+export type RegisterResult = { kind: 'session'; tokens: IssuedTokens } | { kind: 'pending' };
 
 export interface RequestMeta {
   ip?: string;
@@ -55,11 +64,89 @@ export class AuthService {
     private readonly config: ConfigService<Env, true>,
     private readonly audit: AuditService,
     private readonly demo: DemoService,
+    private readonly email: EmailService,
   ) {}
 
-  /** Cria uma nova clínica com o primeiro usuário (administrador). */
-  async register(dto: RegisterDto, meta: RequestMeta): Promise<IssuedTokens> {
+  /**
+   * Cria uma nova clínica com o primeiro usuário (administrador).
+   *
+   * Com o envio de e-mail ligado, a resposta é sempre a mesma ("enviamos um link"), exista o e-mail ou não:
+   * a tela de cadastro não revela quais e-mails têm conta. Quem já tem conta recebe um aviso por e-mail
+   * em vez do link. A conta só entra depois de confirmar o e-mail.
+   */
+  async register(dto: RegisterDto, meta: RequestMeta): Promise<RegisterResult> {
     const passwordHash = await hashPassword(dto.password);
+    if (!this.email.enabled) return { kind: 'session', tokens: await this.registerWithoutConfirmation(dto, passwordHash, meta) };
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true, clinicId: true, emailVerifiedAt: true, emailTokenHash: true },
+    });
+    if (existing && !isPending(existing)) {
+      await this.email.send(accountExistsMessage(dto.email, `${this.frontendUrl}/login`));
+      return { kind: 'pending' };
+    }
+
+    // Cadastro anterior ainda não confirmado com o mesmo e-mail: vale o mais recente
+    // (assim ninguém "reserva" o e-mail de outra pessoa cadastrando antes dela).
+    const token = randomToken(32);
+    const user = await this.prisma.$transaction(async (tx) => {
+      if (existing) await tx.clinic.delete({ where: { id: existing.clinicId } });
+      return tx.user.create({
+        data: {
+          name: dto.name,
+          email: dto.email,
+          passwordHash,
+          role: Role.ADMIN,
+          emailTokenHash: sha256Hex(token),
+          emailTokenExpiresAt: new Date(Date.now() + EMAIL_TOKEN_TTL_MS),
+          clinic: { create: { name: dto.clinicName } },
+        },
+        select: { id: true },
+      });
+    });
+    try {
+      await this.email.send(verifyEmailMessage(dto.email, dto.name, this.confirmUrl(token)));
+    } catch (error) {
+      // Sem o e-mail, o cadastro não tem como ser confirmado: desfaz para a pessoa tentar de novo.
+      await this.prisma.clinic.deleteMany({ where: { users: { some: { id: user.id } } } });
+      throw error;
+    }
+    return { kind: 'pending' };
+  }
+
+  /** Link do e-mail aberto: ativa a conta e já entra. */
+  async verifyEmail(token: string, meta: RequestMeta): Promise<IssuedTokens> {
+    const user = await this.prisma.user.findFirst({
+      where: { emailTokenHash: sha256Hex(token), emailTokenExpiresAt: { gt: new Date() }, emailVerifiedAt: null },
+      select: { id: true, clinicId: true },
+    });
+    // Uso único: só a primeira requisição consegue confirmar.
+    const { count } = user
+      ? await this.prisma.user.updateMany({
+          where: { id: user.id, emailVerifiedAt: null },
+          data: { emailVerifiedAt: new Date(), emailTokenHash: null, emailTokenExpiresAt: null },
+        })
+      : { count: 0 };
+    if (!user || count === 0) throw new BadRequestException('Este link de confirmação é inválido ou expirou. Faça o cadastro de novo.');
+    await this.audit.log({ clinicId: user.clinicId, userId: user.id, action: 'REGISTER', entity: 'Clinic', ip: meta.ip });
+    return this.issueTokens(user.id, user.clinicId, meta);
+  }
+
+  /** Reenvia o link. Responde igual em qualquer caso, para não revelar quais e-mails estão cadastrados. */
+  async resendVerification(email: string): Promise<void> {
+    if (!this.email.enabled) return;
+    const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true, name: true, emailVerifiedAt: true, emailTokenHash: true } });
+    if (!user || !isPending(user)) return;
+    const token = randomToken(32);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { emailTokenHash: sha256Hex(token), emailTokenExpiresAt: new Date(Date.now() + EMAIL_TOKEN_TTL_MS) },
+    });
+    await this.email.send(verifyEmailMessage(email, user.name, this.confirmUrl(token)));
+  }
+
+  private async registerWithoutConfirmation(dto: RegisterDto, passwordHash: string, meta: RequestMeta): Promise<IssuedTokens> {
     try {
       const user = await this.prisma.user.create({
         data: {
@@ -67,6 +154,7 @@ export class AuthService {
           email: dto.email,
           passwordHash,
           role: Role.ADMIN,
+          emailVerifiedAt: new Date(),
           clinic: { create: { name: dto.clinicName } },
         },
         select: { id: true, clinicId: true },
@@ -79,6 +167,14 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  private get frontendUrl(): string {
+    return this.config.get('FRONTEND_URL', { infer: true });
+  }
+
+  private confirmUrl(token: string): string {
+    return `${this.frontendUrl}/confirmar-email?token=${token}`;
   }
 
   async login(dto: LoginDto, meta: RequestMeta): Promise<IssuedTokens> {
@@ -104,6 +200,11 @@ export class AuthService {
       if (!passwordOk && !isDemo) this.attempts.fail(dto.email, ip);
       await this.audit.log({ clinicId: user.clinicId, userId: user.id, action: 'LOGIN_FAILED', entity: 'User', entityId: user.id, ip: meta.ip });
       throw invalid;
+    }
+
+    // Senha certa, mas o cadastro ainda não foi confirmado (só revela isso a quem sabe a senha).
+    if (isPending(user)) {
+      throw new ForbiddenException('Confirme seu e-mail para entrar: abra o link que enviamos na hora do cadastro.');
     }
 
     this.attempts.succeed(dto.email, ip);
@@ -208,4 +309,9 @@ export class AuthService {
   private hashToken(token: string): string {
     return createHmac('sha256', this.config.get('JWT_REFRESH_SECRET', { infer: true })).update(token).digest('hex');
   }
+}
+
+/** Cadastro feito pela tela de cadastro e ainda não confirmado pelo link do e-mail. */
+function isPending(user: { emailVerifiedAt: Date | null; emailTokenHash: string | null }): boolean {
+  return !user.emailVerifiedAt && !!user.emailTokenHash;
 }

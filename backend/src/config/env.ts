@@ -50,6 +50,13 @@ const envSchema = z.object({
   // Endereço de retorno da autorização. Padrão: PUBLIC_API_URL + /mercadopago/callback
   MERCADOPAGO_REDIRECT_URI: optionalString,
 
+  // E-mail (confirmação do cadastro). "none": o cadastro não pede confirmação; "log": só escreve no log (desenvolvimento).
+  EMAIL_PROVIDER: z.enum(['none', 'log', 'brevo']).default('none'),
+  BREVO_API_KEY: optionalString,
+  // Remetente (na Brevo, precisa ser um remetente confirmado no painel).
+  EMAIL_FROM: optionalString,
+  EMAIL_FROM_NAME: z.string().default('Agenda Clínica'),
+
   // Cabeçalho com o IP do visitante, preenchido pela hospedagem (Railway: x-real-ip). Sem ele, usa X-Forwarded-For.
   // Só defina com um cabeçalho que a hospedagem sobrescreve (senão o visitante escolhe o próprio IP).
   CLIENT_IP_HEADER: z
@@ -94,6 +101,12 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (env.GOOGLE_REDIRECT_URI && !/^https?:\/\//.test(env.GOOGLE_REDIRECT_URI)) {
     throw new Error('GOOGLE_REDIRECT_URI precisa ser um endereço completo (https://...)');
+  }
+  if (env.EMAIL_PROVIDER === 'brevo' && (!env.BREVO_API_KEY || !env.EMAIL_FROM)) {
+    throw new Error('Com EMAIL_PROVIDER=brevo, defina BREVO_API_KEY e EMAIL_FROM');
+  }
+  if (env.EMAIL_FROM && !z.string().email().safeParse(env.EMAIL_FROM).success) {
+    throw new Error('EMAIL_FROM precisa ser um e-mail válido');
   }
   if (!!env.MERCADOPAGO_CLIENT_ID !== !!env.MERCADOPAGO_CLIENT_SECRET) {
     throw new Error('Defina MERCADOPAGO_CLIENT_ID e MERCADOPAGO_CLIENT_SECRET juntos (ou nenhum dos dois)');

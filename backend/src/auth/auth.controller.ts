@@ -5,7 +5,7 @@ import { AuthUser } from '../common/auth-user';
 import { REFRESH_COOKIE } from '../common/cookies';
 import { CurrentUser, Public } from '../common/decorators';
 import { AuthCookies } from './auth-cookies';
-import { LoginDto, RegisterDto } from './auth.dto';
+import { LoginDto, RegisterDto, ResendVerificationDto, VerifyEmailDto } from './auth.dto';
 import { AuthService, PublicUser, RefreshRaceException, RequestMeta } from './auth.service';
 
 @Controller('auth')
@@ -18,10 +18,38 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 3, ttl: 60 * 60_000 } })
   @Post('register')
-  async register(@Body() dto: RegisterDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<PublicUser> {
-    const tokens = await this.auth.register(dto, this.meta(req));
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<PublicUser | { pending: true }> {
+    const result = await this.auth.register(dto, this.meta(req));
+    // Com confirmação de e-mail: a resposta é a mesma exista o e-mail ou não (ver AuthService.register).
+    if (result.kind === 'pending') {
+      res.status(HttpStatus.ACCEPTED);
+      return { pending: true };
+    }
+    this.cookies.set(res, result.tokens);
+    return this.auth.me(result.tokens.userId);
+  }
+
+  /** Link do e-mail de confirmação (a página /confirmar-email chama esta rota). */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @Post('verify-email')
+  async verifyEmail(@Body() dto: VerifyEmailDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<PublicUser> {
+    const tokens = await this.auth.verifyEmail(dto.token, this.meta(req));
     this.cookies.set(res, tokens);
     return this.auth.me(tokens.userId);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 60 * 60_000 } })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Post('resend-verification')
+  async resendVerification(@Body() dto: ResendVerificationDto): Promise<void> {
+    await this.auth.resendVerification(dto.email);
   }
 
   @Public()

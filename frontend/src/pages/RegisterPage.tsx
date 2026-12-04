@@ -1,4 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { MailCheck } from 'lucide-react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -25,6 +27,8 @@ type FormData = z.infer<typeof schema>;
 export function RegisterPage() {
   const { setUser } = useAuth();
   const navigate = useNavigate();
+  /** E-mail para onde foi o link de confirmação (com o envio de e-mail ligado no servidor). */
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
@@ -34,14 +38,20 @@ export function RegisterPage() {
   const onSubmit = async (data: FormData) => {
     try {
       const payload = { clinicName: data.clinicName, name: data.name, email: data.email, password: data.password };
-      const user = await api.post<Me>('/auth/register', payload);
-      setUser(user);
+      const result = await api.post<Me | { pending: true }>('/auth/register', payload);
+      if ('pending' in result) {
+        setSentTo(data.email.trim());
+        return;
+      }
+      setUser(result);
       toast.success('Clínica criada! Bem-vindo.');
       navigate('/', { replace: true });
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : 'Não foi possível concluir o cadastro');
     }
   };
+
+  if (sentTo) return <CheckEmail email={sentTo} />;
 
   return (
     <AuthShell title="Cadastre sua clínica" subtitle="Você será o administrador e poderá convidar sua equipe.">
@@ -64,6 +74,44 @@ export function RegisterPage() {
       </form>
       <p className="mt-6 text-center text-sm text-slate-500">
         Já tem conta?{' '}
+        <Link to="/login" className="font-medium text-brand-700 hover:underline">
+          Entrar
+        </Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+/** Depois do cadastro: pede para abrir o link do e-mail (com opção de reenviar). */
+function CheckEmail({ email }: { email: string }) {
+  const [resending, setResending] = useState(false);
+  const resend = async () => {
+    setResending(true);
+    try {
+      await api.post('/auth/resend-verification', { email });
+      toast.success('Se houver um cadastro aguardando confirmação, enviamos um novo link.');
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Não foi possível reenviar agora');
+    } finally {
+      setResending(false);
+    }
+  };
+
+  return (
+    <AuthShell title="Confira seu e-mail" subtitle="Falta só um passo para ativar sua clínica.">
+      <div className="space-y-4 text-sm text-slate-600">
+        <MailCheck className="size-10 text-brand-600" />
+        <p>
+          Enviamos uma mensagem para <strong className="text-slate-900">{email}</strong>. Abra o link dela para confirmar o e-mail e entrar no sistema. O link
+          vale 24 horas.
+        </p>
+        <p>Não chegou? Confira a caixa de spam ou peça um novo link.</p>
+        <Button variant="secondary" className="w-full" loading={resending} onClick={() => void resend()}>
+          Reenviar link
+        </Button>
+      </div>
+      <p className="mt-6 text-center text-sm text-slate-500">
+        Já confirmou?{' '}
         <Link to="/login" className="font-medium text-brand-700 hover:underline">
           Entrar
         </Link>

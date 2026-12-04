@@ -59,6 +59,7 @@ As permissões são garantidas **no backend**. O frontend só esconde o que a pe
 - **Refresh token rotativo**: cada renovação gera um token novo. Se um token antigo for reutilizado, o sistema entende como roubo e encerra todas as sessões do usuário.
 - **Proteção contra força bruta**: limite de tentativas por IP (5 logins por minuto) e bloqueio de 15 minutos após 5 senhas erradas **no mesmo e-mail e IP**. Quem erra é que fica bloqueado, não o dono da conta: ninguém consegue travar o login de outra pessoa. Tentativas espalhadas por muitos IPs bloqueiam o e-mail depois de 100 senhas erradas em uma hora.
 - **Mensagem de login genérica** e tempo de resposta constante, para não revelar quais e-mails estão cadastrados.
+- **Confirmação de e-mail no cadastro** (com o envio de e-mail ligado): a conta só entra depois de abrir o link, e a tela de cadastro responde igual exista o e-mail ou não. Quem já tem conta recebe um aviso por e-mail em vez do link. Cadastros nunca confirmados são apagados em 7 dias.
 - **CSRF**: cookies SameSite=Strict, mais o cabeçalho obrigatório `X-Requested-With` e CORS restrito ao domínio do frontend.
 - **Isolamento entre clínicas**: toda consulta ao banco é filtrada pela clínica do usuário logado, então uma clínica nunca enxerga dados de outra.
 - **Validação rigorosa** de toda entrada. Campos não previstos fazem a requisição ser recusada.
@@ -207,6 +208,17 @@ Depois disso, o administrador de cada clínica clica em **Clínica → Pagamento
 **Colando o Access Token (alternativa, em "Avançado").** A clínica cria a própria aplicação no painel do Mercado Pago e cola o **Access Token** na mesma tela. Com a credencial de teste (`TEST-...`) dá para experimentar sem dinheiro de verdade. Opcional: em *Webhooks*, copie a **assinatura secreta** e cole junto, para o sistema conferir a assinatura de cada aviso.
 
 No atendimento com valor, **Cobrar pelo WhatsApp** gera o link `/pagar/<código>` e abre o WhatsApp com a mensagem pronta. O paciente escolhe PIX ou cartão e paga no Mercado Pago. O aviso de pagamento chega em `<PUBLIC_API_URL>/public/payments/mercadopago/<clínica>`, e o sistema **sempre consulta o pagamento na API do Mercado Pago** antes de dar baixa (um aviso falso não lança nada). Avisos repetidos não duplicam o lançamento. Com o repasse ligado, o valor de cada forma inclui a taxa (ex.: consulta de R$ 200,00 → R$ 202,00 no PIX e R$ 210,49 no cartão, com 0,99% e 4,98%). Estornos e contestações ainda não são tratados automaticamente.
+
+### Confirmação de e-mail no cadastro (Brevo)
+
+Sem configuração, o cadastro entra direto, como antes. Para pedir a confirmação do e-mail:
+
+1. Crie uma conta gratuita na [Brevo](https://www.brevo.com) (300 e-mails por dia, sem precisar de domínio próprio).
+2. Em **Remetentes, domínios e IPs dedicados → Remetentes**, adicione o e-mail que vai aparecer como remetente e confirme pelo link que a Brevo envia.
+3. Em **SMTP e API → Chaves de API**, gere uma chave.
+4. Defina `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY=<a chave>` e `EMAIL_FROM=<o remetente confirmado>` no `.env` (ou nas variáveis do Railway).
+
+Para desenvolver sem enviar nada, use `EMAIL_PROVIDER=log`: o e-mail, com o link, aparece no log da API. Remetentes gratuitos (Gmail, Outlook) sem domínio próprio podem cair no spam; com um domínio, autentique-o na Brevo (SPF e DKIM) e use um remetente dele.
 
 ## LGPD: o que o sistema faz e o que depende da clínica
 

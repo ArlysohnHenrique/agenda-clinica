@@ -32,3 +32,17 @@ export class RegisterDto {
   @Matches(PASSWORD_REGEX, { message: PASSWORD_MESSAGE })
   password: string;
 }
+
+/** Token do link de confirmação do cadastro. */
+export class VerifyEmailDto {
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{43}$/, { message: 'Link de confirmação inválido' })
+  token: string;
+}
+
+export class ResendVerificationDto {
+  @NormalizeEmail()
+  @IsEmail({}, { message: 'E-mail inválido' })
+  @MaxLength(254)
+  email: string;
+}

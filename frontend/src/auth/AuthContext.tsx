@@ -15,7 +15,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const ME_KEY = ['auth', 'me'] as const;
 /** Telas para quem não está logado: a checagem inicial de sessão (401) não deve tirar o usuário delas. */
-const GUEST_PATHS = new Set(['/login', '/cadastro']);
+const GUEST_PATHS = new Set(['/login', '/cadastro', '/confirmar-email']);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();

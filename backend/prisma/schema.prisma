@@ -120,6 +120,10 @@ model User {
   lockedUntil               DateTime?
   // Hash do token do link de calendário (Google Agenda etc.). O token em si nunca é guardado.
   calendarTokenHash         String?   @unique @db.VarChar(64)
+  // Cadastro aguardando a confirmação do e-mail: hash do link (24 h). Sem login até confirmar.
+  emailVerifiedAt           DateTime?
+  emailTokenHash            String?   @unique @db.VarChar(64)
+  emailTokenExpiresAt       DateTime?
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 

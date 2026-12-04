@@ -4,6 +4,7 @@ import { RequireAuth, RequireGuest, RequireRole } from './auth/guards';
 import { AppLayout } from './components/layout/AppLayout';
 import { AgendaPage } from './pages/AgendaPage';
 import { ClinicSettingsPage } from './pages/ClinicSettingsPage';
+import { ConfirmEmailPage } from './pages/ConfirmEmailPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FinancePage } from './pages/FinancePage';
 import { LoginPage } from './pages/LoginPage';
@@ -36,6 +37,8 @@ function PrivateApp() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/cadastro" element={<RegisterPage />} />
         </Route>
+        {/* Link do e-mail de confirmação: funciona com ou sem alguém logado no navegador. */}
+        <Route path="/confirmar-email" element={<ConfirmEmailPage />} />
 
         <Route element={<RequireAuth />}>
           <Route element={<RequireRole roles={['ADMIN', 'RECEPTIONIST']} />}>
