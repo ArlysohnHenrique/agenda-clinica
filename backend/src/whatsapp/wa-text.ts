@@ -1,8 +1,10 @@
 import { addDaysYmd, zonedParts } from '../common/timezone';
+import type { Placeholder } from './wa-templates';
 export { toInternationalBR } from '../reminders/whatsapp.sender';
 
 /**
- * Textos das mensagens do WhatsApp e leitura das respostas do paciente.
+ * Dados das mensagens do WhatsApp (dia, hora, telefones) e leitura das respostas do paciente.
+ * Os textos em si ficam nos modelos editáveis (wa-templates.ts).
  * Funções puras (sem banco), testadas em wa-text.spec.ts.
  */
 
@@ -85,90 +87,41 @@ export interface MessageContext {
   contactPhone?: string | null;
   when?: When;
   meetingUrl?: string | null;
-  /** O paciente ainda não confirmou: o lembrete pede a resposta 1/2/3. */
+  /** O paciente ainda não confirmou: o lembrete pede a resposta (1/2/3 no de 24h; 1/2 no de 2h). */
   askConfirmation?: boolean;
   /** Quantas sessões seguintes da mesma repetição (mensagem de agendamento). */
   moreInSeries?: number;
-  /** Cancelamento desta e das próximas sessões da repetição. */
-  wholeSeries?: boolean;
-  /** Escolha de variação do texto (0, 1, 2...): mensagens idênticas em série chamam atenção do WhatsApp. */
-  variant?: number;
+  /** Cobrança: link da página e valores em centavos. */
+  paymentUrl?: string;
+  pixCents?: number;
+  cardCents?: number;
 }
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0];
-const pick = <T>(options: T[], variant = 0): T => options[Math.abs(variant) % options.length];
+const OPTIONS_24H = 'Responda com o número:\n*1* - Confirmar presença\n*2* - Cancelar\n*3* - Remarcar';
+const OPTIONS_2H = 'Responda *1* para confirmar ou *2* se não puder vir.';
 
-function greeting(ctx: MessageContext): string {
-  return `${pick(['Olá', 'Oi', 'Olá'], ctx.variant)}, ${firstName(ctx.patientName)}!`;
-}
+const money = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
 
-function footer(ctx: MessageContext): string {
-  const contact = ctx.contactPhone ? `\nPara falar com a clínica: ${formatPhoneBR(ctx.contactPhone)}` : '';
-  return `\n\n_Mensagem automática · ${ctx.clinicName}_${contact}`;
-}
-
-const withProfessional = (ctx: MessageContext) => (ctx.professionalName ? ` com ${ctx.professionalName}` : '');
-const meeting = (ctx: MessageContext) => (ctx.meetingUrl ? `\n\nSessão online. Link da sala:\n${ctx.meetingUrl}` : '');
-
-const OPTIONS = '\n\nResponda com o número:\n*1* - Confirmar presença\n*2* - Cancelar\n*3* - Remarcar';
-
-export function bookedText(ctx: MessageContext): string {
-  const w = ctx.when!;
-  const series = ctx.moreInSeries ? `\nTambém ficaram marcadas as próximas ${ctx.moreInSeries} sessões, no mesmo horário.` : '';
-  return `${greeting(ctx)} Sua sessão${withProfessional(ctx)} está marcada para *${w.day} às ${w.time}*.${series}${meeting(ctx)}${footer(ctx)}`;
-}
-
-export function reminder24hText(ctx: MessageContext): string {
-  const w = ctx.when!;
-  const lead = pick(['Passando para lembrar da sua sessão', 'Lembrete da sua sessão', 'Só para lembrar: você tem sessão'], ctx.variant);
-  return `${greeting(ctx)} ${lead}${withProfessional(ctx)} *${w.day} às ${w.time}*.${meeting(ctx)}${ctx.askConfirmation ? OPTIONS : ''}${footer(ctx)}`;
-}
-
-export function reminder2hText(ctx: MessageContext): string {
-  const w = ctx.when!;
-  const ask = ctx.askConfirmation ? '\n\nResponda *1* para confirmar ou *2* se não puder vir.' : '';
-  return `${greeting(ctx)} Sua sessão${withProfessional(ctx)} começa *${w.day === 'hoje' ? 'hoje' : w.day} às ${w.time}*.${meeting(ctx)}${ask}${footer(ctx)}`;
-}
-
-export function canceledText(ctx: MessageContext): string {
-  const w = ctx.when!;
-  const which = ctx.wholeSeries
-    ? `A sessão de ${w.day} às ${w.time} e as seguintes desta repetição foram canceladas`
-    : `A sessão de ${w.day} às ${w.time} foi cancelada`;
-  return `${greeting(ctx)} ${which}${ctx.professionalName ? ` (${ctx.professionalName})` : ''}.\nPara marcar outro horário, fale com a clínica.${footer(ctx)}`;
-}
-
-export function rescheduledText(ctx: MessageContext): string {
-  const w = ctx.when!;
-  return `${greeting(ctx)} Sua sessão${withProfessional(ctx)} mudou de horário. Novo horário: *${w.day} às ${w.time}*.${meeting(ctx)}${footer(ctx)}`;
-}
-
-export function birthdayText(ctx: MessageContext): string {
-  const name = firstName(ctx.patientName);
-  const text = pick(
-    [
-      `Feliz aniversário, ${name}! 🎉 Toda a equipe da ${ctx.clinicName} deseja um novo ano com muita saúde, leveza e boas conquistas.`,
-      `Parabéns pelo seu dia, ${name}! 🎂 A equipe da ${ctx.clinicName} deseja um ano cheio de coisas boas para você.`,
-      `${name}, hoje o dia é seu! 🎉 Parabéns! Desejamos muita saúde e alegria neste novo ciclo. Um abraço da equipe da ${ctx.clinicName}.`,
-    ],
-    ctx.variant,
-  );
-  return `${text}\n\n_Mensagem automática · ${ctx.clinicName}_`;
-}
-
-/** Respostas automáticas às escolhas 1, 2 e 3. */
-export function replyAckText(choice: ReplyChoice, ctx: MessageContext): string {
-  const w = ctx.when!;
-  const contact = ctx.contactPhone ? ` Se preferir, chame a clínica: ${formatPhoneBR(ctx.contactPhone)}.` : '';
-  if (choice === 1) return `Presença confirmada! ✅ Até ${w.day} às ${w.time}.`;
-  if (choice === 2) return `Tudo bem, a sessão de ${w.day} às ${w.time} foi cancelada.${contact || ' Para marcar outro horário, fale com a clínica.'}`;
-  return `Certo! Avisamos a clínica que você quer remarcar a sessão de ${w.day} às ${w.time}. Ela continua marcada até a clínica combinar o novo horário com você.${contact}`;
-}
-
-/** Quem escreve algo que não é 1, 2 ou 3 recebe (no máximo uma vez por dia) o aviso de que a conversa é automática. */
-export function automatedNoticeText(clinicName: string, contactPhone?: string | null): string {
-  const contact = contactPhone
-    ? ` Para falar com uma pessoa da ${clinicName}, chame ${formatPhoneBR(contactPhone)}.`
-    : ' Para falar com uma pessoa, entre em contato com a clínica.';
-  return `Esta conversa é automática e serve só para confirmar sessões (responda 1, 2 ou 3 ao lembrete).${contact}`;
+/** Valores dos campos {…} dos modelos de mensagem (ver wa-templates.ts). Blocos que não se aplicam ficam vazios. */
+export function templateValues(ctx: MessageContext, options: 'full' | 'short' = 'full'): Partial<Record<Placeholder, string>> {
+  const phone = ctx.contactPhone ? formatPhoneBR(ctx.contactPhone) : '';
+  const values: Partial<Record<Placeholder, string>> = {
+    nome: ctx.patientName.trim().split(/\s+/)[0],
+    clinica: ctx.clinicName,
+    profissional: ctx.professionalName ?? '',
+    dia: ctx.when?.day ?? '',
+    data: ctx.when?.date ?? '',
+    hora: ctx.when?.time ?? '',
+    link_sala: ctx.meetingUrl ? `Sessão online. Link da sala:\n${ctx.meetingUrl}` : '',
+    opcoes: ctx.askConfirmation ? (options === 'full' ? OPTIONS_24H : OPTIONS_2H) : '',
+    proximas_sessoes: ctx.moreInSeries ? `Também ficaram marcadas as próximas ${ctx.moreInSeries} sessões, no mesmo horário.` : '',
+    contato: phone ? `Para falar com a clínica: ${phone}` : '',
+    telefone_clinica: phone,
+  };
+  if (ctx.paymentUrl) {
+    values.link_pagamento = ctx.paymentUrl;
+    values.valores =
+      ctx.pixCents === ctx.cardCents ? `Valor: ${money(ctx.pixCents ?? 0)} (PIX ou cartão)` : `PIX: ${money(ctx.pixCents ?? 0)}\nCartão: ${money(ctx.cardCents ?? 0)}`;
+  }
+  return values;
 }

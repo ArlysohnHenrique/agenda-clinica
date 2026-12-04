@@ -14,6 +14,7 @@ import { PLATFORM_UNLOCK_MS } from './platform.guard';
 import { generateTotpSecret, totpUri, verifyTotp } from './totp';
 import { WaConnectionService } from '../whatsapp/wa-connection.service';
 import { WaOutboxService } from '../whatsapp/wa-outbox.service';
+import { WaTemplatesService } from '../whatsapp/wa-templates.service';
 
 const DAY_MS = 86_400_000;
 const PLANS: Plan[] = ['FREE', 'PROFESSIONAL', 'CLINIC'];
@@ -40,6 +41,7 @@ export class PlatformService {
     private readonly billing: BillingService,
     private readonly waConnection: WaConnectionService,
     private readonly waOutbox: WaOutboxService,
+    private readonly waTemplates: WaTemplatesService,
   ) {
     const recordsKey = Buffer.from(config.get('RECORDS_ENCRYPTION_KEY', { infer: true }), 'base64');
     this.totpKey = Buffer.from(hkdfSync('sha256', recordsKey, Buffer.alloc(0), 'platform-totp', 32));
@@ -579,6 +581,23 @@ export class PlatformService {
     await this.waConnection.logout();
     await this.log(actor, 'WHATSAPP_DISCONNECT');
     return this.whatsapp();
+  }
+
+  /** Textos das mensagens automáticas (o editado ou o padrão). */
+  whatsappTemplates() {
+    return this.waTemplates.list();
+  }
+
+  async updateWhatsappTemplate(actor: Actor, key: string, variants: string[]) {
+    const view = await this.waTemplates.update(key, variants, actor.user.id);
+    await this.log(actor, 'WHATSAPP_TEMPLATE_UPDATE', key);
+    return view;
+  }
+
+  async resetWhatsappTemplate(actor: Actor, key: string) {
+    const view = await this.waTemplates.reset(key);
+    await this.log(actor, 'WHATSAPP_TEMPLATE_RESET', key);
+    return view;
   }
 
   private async log(actor: Actor, action: string, target?: string, detail?: string): Promise<void> {

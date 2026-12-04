@@ -39,3 +39,10 @@ export class CheckoutDto {
   @IsIn(['PIX', 'CARD'])
   method!: 'PIX' | 'CARD';
 }
+
+/** Gerar o link de cobrança e, se der, enviar ao paciente pelo WhatsApp do sistema. */
+export class PaymentLinkDto {
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsApp?: boolean;
+}

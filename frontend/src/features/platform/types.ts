@@ -183,6 +183,7 @@ export const platformKeys = {
   governance: ['platform', 'governance'] as const,
   audit: ['platform', 'audit'] as const,
   whatsapp: ['platform', 'whatsapp'] as const,
+  whatsappTemplates: ['platform', 'whatsapp', 'templates'] as const,
 };
 
 export function formatDateTime(iso: string | null): string {

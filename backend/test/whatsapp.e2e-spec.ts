@@ -11,6 +11,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { SettingsService } from '../src/settings/settings.service';
 import { WaConnectionService } from '../src/whatsapp/wa-connection.service';
 import { WaOutboxService } from '../src/whatsapp/wa-outbox.service';
+import { WaTemplatesService } from '../src/whatsapp/wa-templates.service';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
 const unique = Date.now().toString(36);
@@ -230,6 +231,59 @@ describe('WhatsApp embutido (e2e)', () => {
     await outbox.drain();
     expect(lastText()).toContain('Maria');
     expect(lastText()).toContain(`Zap ${unique}`);
+  });
+
+  it('texto editado no painel é o que sai (e volta ao padrão)', async () => {
+    const templates = app.get(WaTemplatesService);
+    await expect(templates.update('BOOKED', ['Oi {nome}! {link_pagamento}'], adminId)).rejects.toThrow('Campo desconhecido');
+    await expect(templates.update('REMINDER_24H', ['Lembrete {dia} {hora}'], adminId)).rejects.toThrow('{opcoes}');
+    await templates.update('BOOKED', ['Oi {nome}, combinado: {dia} às {hora}.\n\n{contato}'], adminId);
+    const custom = templates.list().find((t) => t.key === 'BOOKED')!;
+    expect(custom).toMatchObject({ custom: true, variants: ['Oi {nome}, combinado: {dia} às {hora}.\n\n{contato}'] });
+
+    await book(90);
+    await outbox.drain();
+    expect(lastText()).toMatch(/^Oi Maria, combinado: .+ às \d\d:\d\d\.$/);
+
+    await templates.reset('BOOKED');
+    await book(95);
+    await outbox.drain();
+    expect(lastText()).toContain('marcada');
+  });
+
+  it('cobrança: vai sozinha pelo WhatsApp do sistema; quando não dá, diz o motivo', async () => {
+    await prisma.clinic.update({ where: { id: clinicId }, data: { mpAccessTokenEnc: 'conectado-no-teste', paymentsPassFees: false } });
+    const startsAt = new Date(Date.now() + 100 * HOUR);
+    const appt = await admin
+      .post('/api/appointments')
+      .set(H)
+      .send({ patientId, professionalId: adminId, startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 50 * 60_000).toISOString(), priceCents: 15000 })
+      .expect(201);
+    const id = appt.body.id as string;
+    await outbox.drain();
+
+    const manual = await admin.post(`/api/appointments/${id}/payment-link`).set(H).send({}).expect(201);
+    expect(manual.body.whatsapp).toBeUndefined();
+
+    const before = sent.length;
+    const auto = await admin.post(`/api/appointments/${id}/payment-link`).set(H).send({ sendWhatsApp: true }).expect(201);
+    expect(auto.body.whatsapp).toEqual({ sent: true });
+    expect(sent.length).toBe(before + 1);
+    expect(lastText()).toContain(auto.body.url);
+    expect(lastText()).toContain('Valor: R$ 150,00');
+    expect((await messages(id)).find((m) => m.kind === 'PAYMENT')).toMatchObject({ status: 'SENT' });
+
+    // Sem autorização do paciente: a tela abre o WhatsApp da equipe.
+    await prisma.patient.update({ where: { id: patientId }, data: { whatsappOptIn: false } });
+    const noOptIn = await admin.post(`/api/appointments/${id}/payment-link`).set(H).send({ sendWhatsApp: true }).expect(201);
+    expect(noOptIn.body.whatsapp).toMatchObject({ sent: false, reason: expect.stringContaining('autorizou') });
+    await prisma.patient.update({ where: { id: patientId }, data: { whatsappOptIn: true } });
+
+    fakeConnection.isOpen = false;
+    const offline = await admin.post(`/api/appointments/${id}/payment-link`).set(H).send({ sendWhatsApp: true }).expect(201);
+    expect(offline.body.whatsapp).toMatchObject({ sent: false, reason: expect.stringContaining('desconectado') });
+    fakeConnection.isOpen = true;
+    expect(sent.length).toBe(before + 1);
   });
 
   it('painel da plataforma mostra o status e os números', async () => {

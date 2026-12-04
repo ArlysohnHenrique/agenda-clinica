@@ -237,6 +237,8 @@ export interface PaymentLink {
   baseCents: number;
   pixCents: number;
   cardCents: number;
+  /** Só quando pediu o envio automático: se saiu pelo WhatsApp do sistema (senão, o motivo). */
+  whatsapp?: { sent: boolean; reason?: string };
 }
 
 export interface PublicPayment {

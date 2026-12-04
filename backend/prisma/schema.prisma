@@ -496,6 +496,7 @@ enum WaKind {
   CANCELED
   RESCHEDULED
   BIRTHDAY
+  PAYMENT
 }
 
 enum WaStatus {
@@ -520,6 +521,8 @@ model WhatsAppMessage {
   clinicId      String    @db.Uuid
   patientId     String    @db.Uuid
   appointmentId String?   @db.Uuid
+  // Cobrança enviada (mensagem PAYMENT): o link e os valores são lidos dela na hora do envio.
+  paymentId     String?   @db.Uuid
   kind          WaKind
   dedupeKey     String    @unique @db.VarChar(120)
   status        WaStatus  @default(PENDING)
@@ -538,4 +541,13 @@ model WhatsAppMessage {
   @@index([jid, sentAt])
   @@index([clinicId, createdAt])
   @@index([appointmentId])
+}
+
+// Texto das mensagens automáticas, editado no painel da plataforma. Sem linha = texto padrão do sistema.
+// Cada mensagem pode ter até 3 versões; o sistema sorteia uma a cada envio (mensagens idênticas chamam atenção do WhatsApp).
+model WhatsAppTemplate {
+  key         String   @id @db.VarChar(40)
+  variants    String[]
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
 }

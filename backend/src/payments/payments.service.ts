@@ -29,6 +29,7 @@ import {
 import { UpdatePaymentSettingsDto } from './payments.dto';
 import { SettingsService } from '../settings/settings.service';
 import { LimitsService } from '../billing/limits.service';
+import { PaymentSendResult, WaOutboxService } from '../whatsapp/wa-outbox.service';
 
 const LINK_DAYS = 30;
 /** Tempo para concluir a autorização no Mercado Pago depois de clicar em "Conectar". */
@@ -57,6 +58,8 @@ export interface PaymentLinkView {
   baseCents: number;
   pixCents: number;
   cardCents: number;
+  /** Só quando pediram o envio: se foi pelo WhatsApp do sistema (senão a equipe envia pelo próprio WhatsApp). */
+  whatsapp?: PaymentSendResult;
 }
 
 /** O que a página pública /pagar/<token> mostra ao paciente (sem dados sensíveis). */
@@ -108,6 +111,7 @@ export class PaymentsService {
     private readonly demo: DemoService,
     private readonly settings: SettingsService,
     private readonly limits: LimitsService,
+    private readonly whatsapp: WaOutboxService,
   ) {
     const recordsKeyBase64: string = config.get('RECORDS_ENCRYPTION_KEY', { infer: true });
     this.key = Buffer.from(hkdfSync('sha256', Buffer.from(recordsKeyBase64, 'base64'), Buffer.alloc(0), 'mercadopago-credentials', 32));
@@ -288,7 +292,7 @@ export class PaymentsService {
   // ---------- link de cobrança do atendimento ----------
 
   /** Cria (ou atualiza) a cobrança do atendimento e devolve o link da página de pagamento. */
-  async createLink(actor: AuthUser, appointmentId: string): Promise<PaymentLinkView> {
+  async createLink(actor: AuthUser, appointmentId: string, sendWhatsApp = false): Promise<PaymentLinkView> {
     const appointment = await this.prisma.appointment.findFirst({
       where: { id: appointmentId, clinicId: actor.clinicId },
       include: { clinic: true, financialEntries: { where: { type: 'INCOME', canceledAt: null }, select: { id: true } } },
@@ -306,11 +310,16 @@ export class PaymentsService {
 
     const payment = (await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents, 'throw'))!;
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_PAYMENT_LINK', entity: 'Appointment', entityId: appointmentId });
+    const whatsapp = sendWhatsApp ? await this.whatsapp.onPaymentLink(appointmentId, payment.id) : undefined;
+    if (whatsapp?.sent) {
+      await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'WHATSAPP_PAYMENT_SENT', entity: 'Appointment', entityId: appointmentId });
+    }
     return {
       url: `${this.config.get('FRONTEND_URL', { infer: true })}/pagar/${payment.token}`,
       baseCents: payment.baseCents,
       pixCents: payment.pixCents,
       cardCents: payment.cardCents,
+      whatsapp,
     };
   }
 

@@ -1,19 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import {
-  automatedNoticeText,
-  birthdayText,
-  bookedText,
-  brPhoneVariants,
-  canceledText,
-  describeWhen,
-  formatPhoneBR,
-  jidPhone,
-  parseReply,
-  phoneKey,
-  reminder24hText,
-  reminder2hText,
-  replyAckText,
-} from './wa-text';
+import { exampleValues, Placeholder, renderTemplate, TEMPLATE_DEFS, TEMPLATE_KEYS, TemplateKey, unknownPlaceholders } from './wa-templates';
+import { brPhoneVariants, describeWhen, formatPhoneBR, jidPhone, MessageContext, parseReply, phoneKey, templateValues } from './wa-text';
 
 describe('parseReply', () => {
   it.each([
@@ -61,19 +48,21 @@ describe('telefones', () => {
   });
 });
 
-describe('textos', () => {
+describe('textos padrão', () => {
   const tz = 'America/Sao_Paulo';
   // 05/12/2026 14:30 em São Paulo (UTC-3)
   const startsAt = new Date('2026-12-05T17:30:00Z');
   const now = new Date('2026-12-04T15:00:00Z');
-  const ctx = {
+  const ctx: MessageContext = {
     patientName: 'Ana Beatriz Souza',
     clinicName: 'Clínica Bem Viver',
     professionalName: 'Dra. Paula',
     contactPhone: '32999582048',
     when: describeWhen(startsAt, tz, now),
-    variant: 0,
   };
+  /** Monta todas as versões padrão de uma mensagem. */
+  const all = (key: TemplateKey, c: MessageContext, options: 'full' | 'short' = 'full') =>
+    TEMPLATE_DEFS[key].defaults.map((t) => renderTemplate(t, templateValues(c, options)));
 
   it('descreve o dia em relação a hoje', () => {
     expect(describeWhen(startsAt, tz, now)).toEqual({ day: 'amanhã (sábado, 05/12)', date: '05/12', time: '14:30' });
@@ -82,31 +71,72 @@ describe('textos', () => {
   });
 
   it('lembrete de 24h pede a resposta só quando ainda não confirmou', () => {
-    const asking = reminder24hText({ ...ctx, askConfirmation: true });
-    expect(asking).toContain('Ana!');
-    expect(asking).toContain('amanhã (sábado, 05/12) às 14:30');
-    expect(asking).toContain('*1* - Confirmar');
-    expect(asking).toContain('(32) 99958-2048');
-    expect(reminder24hText({ ...ctx, askConfirmation: false })).not.toContain('Confirmar');
+    for (const asking of all('REMINDER_24H', { ...ctx, askConfirmation: true })) {
+      expect(asking).toContain('Ana!');
+      expect(asking).toContain('amanhã (sábado, 05/12) às 14:30');
+      expect(asking).toContain('*1* - Confirmar');
+      expect(asking).toContain('(32) 99958-2048');
+      expect(asking).not.toMatch(/\{[a-z_]+\}/);
+      expect(asking).not.toMatch(/\n{3}/);
+    }
+    for (const text of all('REMINDER_24H', ctx)) expect(text).not.toContain('Confirmar');
+    expect(all('REMINDER_2H', { ...ctx, askConfirmation: true }, 'short')[0]).toContain('Responda *1*');
   });
 
   it('sessão online leva o link da sala', () => {
-    expect(reminder2hText({ ...ctx, meetingUrl: 'https://meet.google.com/abc-defg-hij' })).toContain('https://meet.google.com/abc-defg-hij');
-    expect(reminder2hText(ctx)).not.toContain('meet.google');
+    expect(all('REMINDER_2H', { ...ctx, meetingUrl: 'https://meet.google.com/abc-defg-hij' })[0]).toContain('https://meet.google.com/abc-defg-hij');
+    expect(all('REMINDER_2H', ctx)[0]).not.toContain('meet.google');
   });
 
   it('agendamento em repetição conta as próximas sessões', () => {
-    expect(bookedText({ ...ctx, moreInSeries: 3 })).toContain('próximas 3 sessões');
-    expect(bookedText(ctx)).not.toContain('próximas');
+    expect(all('BOOKED', { ...ctx, moreInSeries: 3 })[0]).toContain('próximas 3 sessões');
+    expect(all('BOOKED', ctx)[0]).not.toContain('próximas');
   });
 
   it('cancelamento, aniversário e respostas', () => {
-    expect(canceledText({ ...ctx, wholeSeries: true })).toContain('e as seguintes');
-    expect(birthdayText(ctx)).toContain('Ana');
-    expect(birthdayText(ctx)).toContain('Clínica Bem Viver');
-    expect(replyAckText(1, ctx)).toContain('confirmada');
-    expect(replyAckText(2, ctx)).toContain('cancelada');
-    expect(replyAckText(3, ctx)).toContain('remarcar');
-    expect(automatedNoticeText('Clínica Bem Viver', '32999582048')).toContain('(32) 99958-2048');
+    expect(all('CANCELED_SERIES', ctx)[0]).toContain('e as seguintes');
+    for (const text of all('BIRTHDAY', ctx)) {
+      expect(text).toContain('Ana');
+      expect(text).toContain('Clínica Bem Viver');
+    }
+    expect(all('REPLY_CONFIRMED', ctx)[0]).toContain('confirmada');
+    expect(all('REPLY_CANCELED', ctx)[0]).toContain('cancelada');
+    expect(all('REPLY_RESCHEDULE', ctx)[0]).toContain('remarcar');
+    expect(all('AUTOMATED_NOTICE', ctx)[0]).toContain('(32) 99958-2048');
+  });
+
+  it('cobrança leva o link e os valores', () => {
+    const [text] = all('PAYMENT', { ...ctx, paymentUrl: 'https://x.test/pagar/abc', pixCents: 20000, cardCents: 21049 });
+    expect(text).toContain('https://x.test/pagar/abc');
+    expect(text).toContain('PIX: R$ 200,00');
+    expect(text).toContain('Cartão: R$ 210,49');
+    const [same] = all('PAYMENT', { ...ctx, paymentUrl: 'https://x.test/pagar/abc', pixCents: 15000, cardCents: 15000 });
+    expect(same).toContain('Valor: R$ 150,00 (PIX ou cartão)');
+  });
+
+  it('sem telefone da clínica, o bloco de contato some sem deixar linha vazia', () => {
+    const text = all('CANCELED', { ...ctx, contactPhone: null })[0];
+    expect(text).not.toContain('Para falar');
+    expect(text).toBe(text.trim());
+  });
+});
+
+describe('modelos', () => {
+  it('padrões só usam campos permitidos e têm os obrigatórios', () => {
+    for (const key of TEMPLATE_KEYS) {
+      for (const text of TEMPLATE_DEFS[key].defaults) {
+        expect(unknownPlaceholders(key, text)).toEqual([]);
+        for (const req of TEMPLATE_DEFS[key].required ?? []) expect(text).toContain(`{${req}}`);
+      }
+    }
+  });
+
+  it('acusa campo desconhecido', () => {
+    expect(unknownPlaceholders('BIRTHDAY', 'Oi {nome}, sua sessão é {hora} {nome_completo}')).toEqual(['hora', 'nome_completo']);
+  });
+
+  it('troca os campos e mantém o que não é campo', () => {
+    expect(renderTemplate('Oi {nome}!\n\n\n\n{contato}\n{x}', { nome: 'Ana', contato: '' } as Partial<Record<Placeholder, string>>)).toBe('Oi Ana!\n\n{x}');
+    expect(renderTemplate('{nome} {hora}', exampleValues())).toBe('Ana 14:30');
   });
 });

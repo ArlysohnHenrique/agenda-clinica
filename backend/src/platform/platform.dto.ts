@@ -1,6 +1,6 @@
 import { BillingCycle, Plan } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsDate, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export class TotpCodeDto {
   @IsString()
@@ -64,4 +64,14 @@ export class UpdatePricingDto {
   @IsInt() @Min(0) @Max(1000) proMaxReceptionists!: number;
   @IsInt() @Min(1) @Max(1000) clinicMaxProfessionals!: number;
   @IsInt() @Min(0) @Max(365) trialDays!: number;
+}
+
+/** Texto de uma mensagem automática do WhatsApp (até 3 versões; o sistema sorteia uma a cada envio). */
+export class UpdateWaTemplateDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(3)
+  @IsString({ each: true })
+  @MaxLength(1000, { each: true })
+  variants!: string[];
 }

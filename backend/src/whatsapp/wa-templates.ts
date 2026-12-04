@@ -1,0 +1,186 @@
+/**
+ * Modelos das mensagens automáticas do WhatsApp (editáveis no painel da plataforma).
+ * Os campos entre chaves, como {nome} e {hora}, são trocados pelos dados de cada envio.
+ * Campos "bloco" (ex.: {link_sala}) viram um parágrafo inteiro, ou nada quando não se aplicam.
+ */
+
+export const TEMPLATE_KEYS = [
+  'BOOKED',
+  'REMINDER_24H',
+  'REMINDER_2H',
+  'CANCELED',
+  'CANCELED_SERIES',
+  'RESCHEDULED',
+  'BIRTHDAY',
+  'PAYMENT',
+  'REPLY_CONFIRMED',
+  'REPLY_CANCELED',
+  'REPLY_RESCHEDULE',
+  'AUTOMATED_NOTICE',
+] as const;
+export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
+
+export const MAX_VARIANTS = 3;
+export const MAX_TEMPLATE_LENGTH = 1000;
+
+export interface PlaceholderDef {
+  label: string;
+  /** Exemplo usado na prévia do painel. */
+  example: string;
+}
+
+/** Todos os campos possíveis. Cada mensagem usa só os que fazem sentido para ela. */
+export const PLACEHOLDERS = {
+  nome: { label: 'Primeiro nome do paciente', example: 'Ana' },
+  clinica: { label: 'Nome da clínica', example: 'Clínica Bem Viver' },
+  profissional: { label: 'Nome do profissional', example: 'Dra. Paula Lima' },
+  dia: { label: 'Dia da sessão ("hoje", "amanhã (quinta-feira, 05/12)" ou "quinta-feira, 05/12")', example: 'amanhã (quinta-feira, 05/12)' },
+  data: { label: 'Data da sessão (dd/mm)', example: '05/12' },
+  hora: { label: 'Horário da sessão', example: '14:30' },
+  link_sala: { label: 'Bloco com o link da sala do Meet (só na sessão online)', example: 'Sessão online. Link da sala:\nhttps://meet.google.com/abc-defg-hij' },
+  opcoes: {
+    label: 'Bloco com as opções de resposta (só se o paciente ainda não confirmou)',
+    example: 'Responda com o número:\n*1* - Confirmar presença\n*2* - Cancelar\n*3* - Remarcar',
+  },
+  proximas_sessoes: { label: 'Bloco com as próximas sessões marcadas na repetição', example: 'Também ficaram marcadas as próximas 3 sessões, no mesmo horário.' },
+  contato: { label: 'Bloco com o WhatsApp da clínica (se o profissional cadastrou)', example: 'Para falar com a clínica: (32) 99958-2048' },
+  telefone_clinica: { label: 'Só o WhatsApp da clínica (vazio se não houver)', example: '(32) 99958-2048' },
+  link_pagamento: { label: 'Link da página de pagamento', example: 'https://exemplo.com/pagar/abc123' },
+  valores: { label: 'Bloco com os valores do PIX e do cartão', example: 'PIX: R$ 200,00\nCartão: R$ 210,49' },
+} satisfies Record<string, PlaceholderDef>;
+export type Placeholder = keyof typeof PLACEHOLDERS;
+
+const SESSION: Placeholder[] = ['nome', 'clinica', 'profissional', 'dia', 'data', 'hora', 'contato', 'telefone_clinica'];
+
+export interface TemplateDef {
+  label: string;
+  description: string;
+  placeholders: Placeholder[];
+  defaults: string[];
+  /** Campo que precisa estar no texto para a mensagem funcionar (ex.: as opções 1/2/3). */
+  required?: Placeholder[];
+}
+
+const FOOTER = '_Mensagem automática · {clinica}_\n{contato}';
+
+export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
+  BOOKED: {
+    label: 'Confirmação do agendamento',
+    description: 'Sai logo depois de marcar a sessão (pela equipe ou pelo site).',
+    placeholders: [...SESSION, 'link_sala', 'proximas_sessoes'],
+    defaults: [
+      `Olá, {nome}! Sua sessão com {profissional} está marcada para *{dia} às {hora}*.\n{proximas_sessoes}\n\n{link_sala}\n\n${FOOTER}`,
+      `Oi, {nome}! Sua sessão com {profissional} ficou marcada para *{dia} às {hora}*.\n{proximas_sessoes}\n\n{link_sala}\n\n${FOOTER}`,
+    ],
+  },
+  REMINDER_24H: {
+    label: 'Lembrete 24 horas antes',
+    description: 'Pede a confirmação. O paciente responde 1, 2 ou 3 e a agenda muda sozinha.',
+    placeholders: [...SESSION, 'link_sala', 'opcoes'],
+    required: ['opcoes'],
+    defaults: [
+      `Olá, {nome}! Passando para lembrar da sua sessão com {profissional} *{dia} às {hora}*.\n\n{link_sala}\n\n{opcoes}\n\n${FOOTER}`,
+      `Oi, {nome}! Lembrete da sua sessão com {profissional} *{dia} às {hora}*.\n\n{link_sala}\n\n{opcoes}\n\n${FOOTER}`,
+      `Olá, {nome}! Só para lembrar: você tem sessão com {profissional} *{dia} às {hora}*.\n\n{link_sala}\n\n{opcoes}\n\n${FOOTER}`,
+    ],
+  },
+  REMINDER_2H: {
+    label: 'Lembrete 2 horas antes',
+    description: 'Na sessão online, leva o link da sala.',
+    placeholders: [...SESSION, 'link_sala', 'opcoes'],
+    defaults: [
+      `Olá, {nome}! Sua sessão com {profissional} começa *{dia} às {hora}*.\n\n{link_sala}\n\n{opcoes}\n\n${FOOTER}`,
+      `Oi, {nome}! Daqui a pouco tem sessão com {profissional}: *{dia} às {hora}*.\n\n{link_sala}\n\n{opcoes}\n\n${FOOTER}`,
+    ],
+  },
+  CANCELED: {
+    label: 'Sessão cancelada pela clínica',
+    description: 'Quando a clínica cancela uma sessão.',
+    placeholders: SESSION,
+    defaults: [`Olá, {nome}! A sessão de {dia} às {hora} com {profissional} foi cancelada.\nPara marcar outro horário, fale com a clínica.\n\n${FOOTER}`],
+  },
+  CANCELED_SERIES: {
+    label: 'Repetição cancelada pela clínica',
+    description: 'Quando a clínica cancela uma sessão e as seguintes da mesma repetição.',
+    placeholders: SESSION,
+    defaults: [
+      `Olá, {nome}! A sessão de {dia} às {hora} e as seguintes desta repetição com {profissional} foram canceladas.\nPara marcar outro horário, fale com a clínica.\n\n${FOOTER}`,
+    ],
+  },
+  RESCHEDULED: {
+    label: 'Mudança de horário',
+    description: 'Quando a clínica muda o horário da sessão.',
+    placeholders: [...SESSION, 'link_sala'],
+    defaults: [`Olá, {nome}! Sua sessão com {profissional} mudou de horário. Novo horário: *{dia} às {hora}*.\n\n{link_sala}\n\n${FOOTER}`],
+  },
+  BIRTHDAY: {
+    label: 'Parabéns no aniversário',
+    description: 'A partir das 9h, para quem tem a data de nascimento no cadastro.',
+    placeholders: ['nome', 'clinica'],
+    defaults: [
+      'Feliz aniversário, {nome}! 🎉 Toda a equipe da {clinica} deseja um novo ano com muita saúde, leveza e boas conquistas.\n\n_Mensagem automática · {clinica}_',
+      'Parabéns pelo seu dia, {nome}! 🎂 A equipe da {clinica} deseja um ano cheio de coisas boas para você.\n\n_Mensagem automática · {clinica}_',
+      '{nome}, hoje o dia é seu! 🎉 Parabéns! Desejamos muita saúde e alegria neste novo ciclo. Um abraço da equipe da {clinica}.\n\n_Mensagem automática · {clinica}_',
+    ],
+  },
+  PAYMENT: {
+    label: 'Cobrança da sessão',
+    description: 'Sai quando a equipe envia a cobrança (ao marcar a sessão ou pelo botão Cobrar).',
+    placeholders: [...SESSION, 'link_pagamento', 'valores'],
+    required: ['link_pagamento'],
+    defaults: [
+      `Olá, {nome}! Segue o link para pagar sua sessão de {dia} às {hora} com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
+      `Oi, {nome}! Aqui está o link para o pagamento da sua sessão de {dia} às {hora} com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
+    ],
+  },
+  REPLY_CONFIRMED: {
+    label: 'Resposta quando o paciente confirma (1)',
+    description: 'Enviada depois que o paciente responde 1.',
+    placeholders: SESSION,
+    defaults: ['Presença confirmada! ✅ Até {dia} às {hora}.'],
+  },
+  REPLY_CANCELED: {
+    label: 'Resposta quando o paciente cancela (2)',
+    description: 'Enviada depois que o paciente responde 2.',
+    placeholders: SESSION,
+    defaults: ['Tudo bem, a sessão de {dia} às {hora} foi cancelada. Para marcar outro horário, fale com a clínica.\n{contato}'],
+  },
+  REPLY_RESCHEDULE: {
+    label: 'Resposta quando o paciente quer remarcar (3)',
+    description: 'Enviada depois que o paciente responde 3. A sessão continua marcada até a clínica combinar o novo horário.',
+    placeholders: SESSION,
+    defaults: [
+      'Certo! Avisamos a clínica que você quer remarcar a sessão de {dia} às {hora}. Ela continua marcada até a clínica combinar o novo horário com você.\n{contato}',
+    ],
+  },
+  AUTOMATED_NOTICE: {
+    label: 'Aviso de conversa automática',
+    description: 'Para quem escreve outra coisa (no máximo uma vez por dia).',
+    placeholders: ['clinica', 'contato', 'telefone_clinica'],
+    defaults: ['Esta conversa é automática e serve só para confirmar sessões (responda 1, 2 ou 3 ao lembrete).\n{contato}'],
+  },
+};
+
+const FIELD = /\{([a-z_]+)\}/g;
+
+/** Campos usados no texto que esta mensagem não conhece (erro de digitação, por exemplo). */
+export function unknownPlaceholders(key: TemplateKey, text: string): string[] {
+  const allowed = new Set<string>(TEMPLATE_DEFS[key].placeholders);
+  return [...new Set([...text.matchAll(FIELD)].map((m) => m[1]).filter((name) => !allowed.has(name)))];
+}
+
+/** Troca os campos pelos valores e arruma as linhas que ficaram vazias (blocos que não se aplicam). */
+export function renderTemplate(text: string, values: Partial<Record<Placeholder, string>>): string {
+  return text
+    .replace(FIELD, (match, name: string) => (name in values ? (values[name as Placeholder] ?? '') : match))
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Valores de exemplo (prévia do painel). */
+export function exampleValues(): Record<Placeholder, string> {
+  return Object.fromEntries(Object.entries(PLACEHOLDERS).map(([k, v]) => [k, v.example])) as Record<Placeholder, string>;
+}

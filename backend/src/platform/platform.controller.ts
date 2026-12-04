@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { ClinicsQuery, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto } from './platform.dto';
+import { ClinicsQuery, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto, UpdateWaTemplateDto } from './platform.dto';
 import { AllowLocked, PlatformGuard, type PlatformRequest } from './platform.guard';
 import { Actor, PlatformService } from './platform.service';
 
@@ -108,6 +108,24 @@ export class PlatformController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   disconnectWhatsapp(@Req() req: PlatformRequest) {
     return this.platform.disconnectWhatsapp(actor(req));
+  }
+
+  @Get('whatsapp/templates')
+  whatsappTemplates() {
+    return this.platform.whatsappTemplates();
+  }
+
+  @Put('whatsapp/templates/:key')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  updateWhatsappTemplate(@Req() req: PlatformRequest, @Param('key') key: string, @Body() dto: UpdateWaTemplateDto) {
+    return this.platform.updateWhatsappTemplate(actor(req), key, dto.variants);
+  }
+
+  /** Volta ao texto padrão do sistema. */
+  @Delete('whatsapp/templates/:key')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  resetWhatsappTemplate(@Req() req: PlatformRequest, @Param('key') key: string) {
+    return this.platform.resetWhatsappTemplate(actor(req), key);
   }
 
   @Get('governance')

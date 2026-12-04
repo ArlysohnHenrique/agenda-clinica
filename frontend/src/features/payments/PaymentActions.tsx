@@ -10,7 +10,7 @@ import { EntryFormModal } from '@/features/finance/EntryFormModal';
 import { Badge } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney, METHOD_LABEL, whatsappLinks } from '@/lib/format';
-import { queryKeys } from '@/lib/queries';
+import { queryKeys, useClinic } from '@/lib/queries';
 import type { Appointment, PaymentLink } from '@/types';
 
 type PaymentState = 'PAID' | 'UNPAID' | null;
@@ -39,24 +39,51 @@ export function paymentMessage(appointment: Appointment, link: PaymentLink): str
 
 export const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
+/** A clínica usa o WhatsApp do sistema: a cobrança sai sozinha, sem abrir o WhatsApp de quem cobra. */
+export function useAutoCharge(): boolean {
+  const { data: clinic } = useClinic();
+  return clinic?.whatsappMode === 'baileys';
+}
+
+/** Abre o WhatsApp da equipe com a mensagem pronta (ou copia, sem telefone). */
+async function openManual(appointment: Appointment, link: PaymentLink, popup: Window | null): Promise<void> {
+  const message = paymentMessage(appointment, link);
+  const links = appointment.patient.phone ? whatsappLinks(appointment.patient.phone, message) : null;
+  if (links) {
+    if (popup) popup.location.href = links.app;
+    else window.location.href = links.app; // whatsapp:// abre o aplicativo sem sair da página
+  } else {
+    popup?.close();
+    await navigator.clipboard.writeText(message);
+    toast.success('Paciente sem WhatsApp cadastrado: mensagem com o link copiada');
+  }
+}
+
 /**
- * Gera o link de pagamento e abre o WhatsApp com a mensagem pronta.
- * No celular a janela é aberta antes da resposta do servidor (senão o navegador bloqueia).
- * Sem telefone válido, copia a mensagem para colar onde quiser.
+ * Gera o link de pagamento e manda ao paciente.
+ * - auto (WhatsApp do sistema): o próprio sistema envia. Se não der (paciente não autorizou, número
+ *   desconectado...), avisa o motivo e oferece abrir o WhatsApp da equipe com a mensagem pronta.
+ * - manual: abre o WhatsApp da equipe com a mensagem pronta. No celular a janela é aberta antes da
+ *   resposta do servidor (senão o navegador bloqueia).
  */
-export async function sendPaymentLink(appointment: Appointment, preopened?: Window | null): Promise<PaymentLink> {
-  const popup = preopened !== undefined ? preopened : isMobile() && appointment.patient.phone ? window.open('', '_blank') : null;
+export async function sendPaymentLink(appointment: Appointment, options: { auto?: boolean; preopened?: Window | null } = {}): Promise<PaymentLink> {
+  const { auto = false, preopened } = options;
+  const popup = auto ? null : preopened !== undefined ? preopened : isMobile() && appointment.patient.phone ? window.open('', '_blank') : null;
   try {
-    const link = await api.post<PaymentLink>(`/appointments/${appointment.id}/payment-link`);
-    const message = paymentMessage(appointment, link);
-    const links = appointment.patient.phone ? whatsappLinks(appointment.patient.phone, message) : null;
-    if (links) {
-      if (popup) popup.location.href = links.app;
-      else window.location.href = links.app; // whatsapp:// abre o aplicativo sem sair da página
+    const link = await api.post<PaymentLink>(`/appointments/${appointment.id}/payment-link`, auto ? { sendWhatsApp: true } : {});
+    if (!auto) {
+      await openManual(appointment, link, popup);
+      return link;
+    }
+    const firstName = appointment.patient.name.split(' ')[0];
+    if (link.whatsapp?.sent) {
+      toast.success('Cobrança enviada pelo WhatsApp', { description: `${firstName} recebeu o link para pagar por PIX ou cartão.` });
     } else {
-      popup?.close();
-      await navigator.clipboard.writeText(message);
-      toast.success('Paciente sem WhatsApp cadastrado: mensagem com o link copiada');
+      toast.warning('A cobrança não saiu pelo WhatsApp do sistema', {
+        description: `${link.whatsapp?.reason ?? 'Não foi possível enviar'}. Você pode enviar pelo seu WhatsApp.`,
+        duration: 20_000,
+        action: { label: 'Enviar pelo meu WhatsApp', onClick: () => void openManual(appointment, link, null) },
+      });
     }
     return link;
   } catch (error) {
@@ -71,12 +98,13 @@ export function PaymentActions({ appointment }: { appointment: Appointment }) {
   const { hasRole } = useAuth();
   const [link, setLink] = useState<PaymentLink | null>(null);
   const [registering, setRegistering] = useState(false);
+  const auto = useAutoCharge();
   const state = paymentState(appointment);
   // Registrar recebimento é do financeiro (administrador e recepção).
   const canRegister = hasRole('ADMIN', 'RECEPTIONIST');
 
   const charge = useMutation({
-    mutationFn: () => sendPaymentLink(appointment),
+    mutationFn: () => sendPaymentLink(appointment, { auto }),
     onSuccess: (data) => {
       setLink(data);
       void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
@@ -101,7 +129,7 @@ export function PaymentActions({ appointment }: { appointment: Appointment }) {
       <div className="flex flex-wrap items-center gap-2">
         <PaymentBadge appointment={appointment} />
         <Button size="sm" onClick={() => charge.mutate()} loading={charge.isPending}>
-          <CreditCard className="size-4" /> Cobrar pelo WhatsApp (PIX ou cartão)
+          <CreditCard className="size-4" /> {auto && link?.whatsapp?.sent ? 'Enviar a cobrança de novo' : 'Cobrar pelo WhatsApp (PIX ou cartão)'}
         </Button>
         {canRegister && (
           <Button size="sm" variant="secondary" onClick={() => setRegistering(true)}>
@@ -140,6 +168,7 @@ export function PaymentActions({ appointment }: { appointment: Appointment }) {
           </button>
         </div>
       )}
+      {auto && link?.whatsapp?.sent && <p className="text-xs font-medium text-emerald-700">Cobrança enviada ao paciente pelo WhatsApp.</p>}
       <p className="text-xs text-slate-500">Quando o paciente pagar, a receita entra no financeiro e o atendimento muda para Pago sozinho.</p>
     </div>
   );

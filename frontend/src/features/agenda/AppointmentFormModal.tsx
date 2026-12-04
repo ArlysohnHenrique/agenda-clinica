@@ -16,7 +16,7 @@ import { api, ApiError } from '@/lib/api';
 import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, PATIENT_REPLY_LABEL, STATUS_LABEL, whatsappLink } from '@/lib/format';
 import { queryKeys, useAvailability, useTeam } from '@/lib/queries';
 import type { Appointment, AppointmentStatus, PaymentMethod } from '@/types';
-import { isMobile, PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
+import { isMobile, PaymentActions, sendPaymentLink, useAutoCharge } from '@/features/payments/PaymentActions';
 import { isWithinAvailability } from './availability';
 import { PatientPicker } from './PatientPicker';
 import { VideoCallActions } from './VideoCallActions';
@@ -150,6 +150,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
     return !isWithinAvailability(availability, weekday, startMinute, startMinute + Number(duration));
   })();
   const professionalName = professionals.find((p) => p.id === selectedProfessionalId)?.name ?? user?.name;
+  const autoCharge = useAutoCharge();
 
   const mutation = useMutation({
     mutationFn: (data: FormData & { chargeNow?: boolean }): Promise<Appointment | SeriesResult> => {
@@ -189,7 +190,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
           action: {
             label: 'Cobrar pelo WhatsApp',
             onClick: () =>
-              void sendPaymentLink(result)
+              void sendPaymentLink(result, { auto: autoCharge })
                 .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll }))
                 .catch((error: unknown) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível gerar a cobrança')),
           },
@@ -205,7 +206,8 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
   /** Salva e, no atendimento online, já manda a cobrança (PIX ou cartão) pelo WhatsApp. */
   const saveAndCharge = async (data: FormData) => {
     // No celular, a janela do WhatsApp precisa abrir ainda dentro do clique (senão o navegador bloqueia).
-    const popup = isMobile() ? window.open('', '_blank') : null;
+    // Com o WhatsApp do sistema a cobrança sai sozinha: nenhuma janela é aberta.
+    const popup = !autoCharge && isMobile() ? window.open('', '_blank') : null;
     let created: Appointment;
     try {
       created = (await mutation.mutateAsync({ ...data, chargeNow: true })) as Appointment;
@@ -214,7 +216,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
       return;
     }
     try {
-      await sendPaymentLink(created, popup);
+      await sendPaymentLink(created, { auto: autoCharge, preopened: popup });
       void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
     } catch (error) {
       toast.error('Agendamento salvo, mas a cobrança não foi enviada', { description: error instanceof ApiError ? error.message : undefined });
@@ -399,6 +401,7 @@ function PaymentStep({
 }) {
   const [method, setMethod] = useState<PaymentMethod>(data.paymentMethod);
   const [sendCharge, setSendCharge] = useState(false);
+  const autoCharge = useAutoCharge();
   const hasPrice = !!parseMoney(data.price);
   const online = data.videoCall && !data.repeat;
 
@@ -410,7 +413,9 @@ function PaymentStep({
             label="Deseja enviar a cobrança?"
             hint={
               hasPrice
-                ? 'O paciente recebe no WhatsApp um link para pagar por PIX ou cartão, e o pagamento entra sozinho no financeiro.'
+                ? autoCharge
+                  ? 'Ao salvar, o sistema envia sozinho ao paciente, pelo WhatsApp, o link para pagar por PIX ou cartão. O pagamento entra sozinho no financeiro.'
+                  : 'O paciente recebe no WhatsApp um link para pagar por PIX ou cartão, e o pagamento entra sozinho no financeiro.'
                 : 'Informe o valor do atendimento para enviar a cobrança.'
             }
             checked={sendCharge}

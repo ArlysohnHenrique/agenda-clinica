@@ -6,37 +6,40 @@ import { addDaysYmd, zonedParts } from '../common/timezone';
 import { GoogleService } from '../google/google.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { ConfigService } from '@nestjs/config';
+import { Env } from '../config/env';
 import { InboundMessage, sleep, WaConnectionService } from './wa-connection.service';
-import {
-  automatedNoticeText,
-  birthdayText,
-  bookedText,
-  canceledText,
-  describeWhen,
-  jidPhone,
-  MessageContext,
-  parseReply,
-  phoneKey,
-  reminder24hText,
-  reminder2hText,
-  replyAckText,
-  rescheduledText,
-  toInternationalBR,
-} from './wa-text';
+import { TemplateKey } from './wa-templates';
+import { WaTemplatesService } from './wa-templates.service';
+import { describeWhen, jidPhone, MessageContext, parseReply, phoneKey, templateValues, toInternationalBR } from './wa-text';
 
 const HOUR = 3_600_000;
 const OPEN: AppointmentStatus[] = [AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED];
 /** Mensagens por rodada de envio (uma rodada por minuto, com intervalo entre cada envio). */
 const BATCH = 20;
 /** Avisos de agendamento/cancelamento que ficaram presos (WhatsApp desconectado) não saem atrasados. */
-const STALE_AFTER: Partial<Record<WaKind, number>> = { BOOKED: 12 * HOUR, CANCELED: 12 * HOUR, RESCHEDULED: 12 * HOUR, BIRTHDAY: 14 * HOUR };
+const STALE_AFTER: Partial<Record<WaKind, number>> = {
+  BOOKED: 12 * HOUR,
+  CANCELED: 12 * HOUR,
+  RESCHEDULED: 12 * HOUR,
+  BIRTHDAY: 14 * HOUR,
+  PAYMENT: 2 * HOUR,
+};
+/** Cobrança recém-criada é enviada na hora pela própria requisição; a rodada de envio só pega as que ficaram para trás. */
+const PAYMENT_GRACE_MS = 2 * 60_000;
+
+export interface PaymentSendResult {
+  sent: boolean;
+  /** Por que não foi pelo WhatsApp do sistema (a equipe envia pelo próprio WhatsApp). */
+  reason?: string;
+}
 /** Aniversário: a mensagem sai a partir das 9h no fuso da clínica. */
 const BIRTHDAY_HOUR = 9;
 
 export type WaPrefKey = 'booked' | 'reminder24h' | 'reminder2h' | 'canceled' | 'birthday';
 export type WaPrefs = Partial<Record<WaPrefKey, boolean>>;
 
-const PREF_OF: Record<WaKind, WaPrefKey> = {
+const PREF_OF: Record<Exclude<WaKind, 'PAYMENT'>, WaPrefKey> = {
   BOOKED: 'booked',
   REMINDER_24H: 'reminder24h',
   REMINDER_2H: 'reminder2h',
@@ -108,6 +111,8 @@ export class WaOutboxService implements OnModuleInit {
     private readonly connection: WaConnectionService,
     private readonly google: GoogleService,
     private readonly audit: AuditService,
+    private readonly templates: WaTemplatesService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   onModuleInit(): void {
@@ -136,6 +141,53 @@ export class WaOutboxService implements OnModuleInit {
   /** Horário mudou: avisa o novo horário (e os lembretes recomeçam, porque a chave deles inclui o horário). */
   async onRescheduled(appointmentId: string): Promise<void> {
     await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.RESCHEDULED, dedupeKey: `RESCHEDULED:${a.id}:${a.startsAt.getTime()}` }));
+  }
+
+  /**
+   * Cobrança: manda o link de pagamento na hora (a equipe clicou em "enviar cobrança").
+   * Quando não dá (WhatsApp do sistema desligado, paciente sem autorização...), devolve o motivo
+   * e a tela abre o WhatsApp da equipe com a mensagem pronta, como antes.
+   */
+  async onPaymentLink(appointmentId: string, paymentId: string): Promise<PaymentSendResult> {
+    if (!this.active) return { sent: false, reason: 'O WhatsApp do sistema não está ligado' };
+    if (!this.connection.isOpen) return { sent: false, reason: 'O WhatsApp do sistema está desconectado' };
+    try {
+      const now = new Date();
+      const appointment = await this.prisma.appointment.findUnique({
+        where: { id: appointmentId },
+        select: {
+          clinicId: true,
+          patientId: true,
+          clinic: { select: { plan: true, planExpiresAt: true } },
+          patient: { select: { whatsappOptIn: true, phone: true, anonymizedAt: true, archivedAt: true } },
+        },
+      });
+      if (!appointment) return { sent: false, reason: 'Atendimento não encontrado' };
+      const { clinic, patient } = appointment;
+      if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) {
+        return { sent: false, reason: 'O plano da clínica não inclui mensagens automáticas' };
+      }
+      if (!patient.phone || patient.anonymizedAt || patient.archivedAt) return { sent: false, reason: 'Paciente sem telefone' };
+      if (!patient.whatsappOptIn) return { sent: false, reason: 'O paciente não autorizou receber mensagens automáticas' };
+
+      const created = await this.prisma.whatsAppMessage.create({
+        data: {
+          clinicId: appointment.clinicId,
+          patientId: appointment.patientId,
+          appointmentId,
+          paymentId,
+          kind: WaKind.PAYMENT,
+          dedupeKey: `PAYMENT:${paymentId}:${now.getTime()}`,
+        },
+        include: messageInclude,
+      });
+      await this.sendOne(created);
+      const after = await this.prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: created.id }, select: { status: true, error: true } });
+      return after.status === 'SENT' ? { sent: true } : { sent: false, reason: after.error ?? 'Não foi possível enviar' };
+    } catch (error) {
+      this.logger.warn(`Falha ao enviar cobrança: ${(error as Error).message}`);
+      return { sent: false, reason: 'Não foi possível enviar pelo WhatsApp do sistema' };
+    }
   }
 
   private async enqueueFor(ids: string[], build: (a: { id: string; startsAt: Date }) => { kind: WaKind; dedupeKey: string }): Promise<void> {
@@ -247,7 +299,7 @@ export class WaOutboxService implements OnModuleInit {
     let sent = 0;
     try {
       const queued = await this.prisma.whatsAppMessage.findMany({
-        where: { status: 'PENDING' },
+        where: { status: 'PENDING', NOT: { kind: WaKind.PAYMENT, createdAt: { gt: new Date(Date.now() - PAYMENT_GRACE_MS) } } },
         include: messageInclude,
         orderBy: { createdAt: 'asc' },
         take: BATCH,
@@ -276,8 +328,28 @@ export class WaOutboxService implements OnModuleInit {
       return false;
     }
 
-    const ctx = await this.withSeriesCount(message, this.context(message, now));
-    const text = this.render(message, ctx);
+    let ctx = await this.withSeriesCount(message, this.context(message, now));
+    if (message.kind === 'PAYMENT') {
+      const payment = message.paymentId ? await this.prisma.payment.findUnique({ where: { id: message.paymentId } }) : null;
+      const reason = !payment
+        ? 'Cobrança não existe mais'
+        : payment.status === 'PAID'
+          ? 'Cobrança já paga'
+          : payment.status === 'CANCELED' || payment.expiresAt <= now
+            ? 'Cobrança cancelada ou vencida'
+            : null;
+      if (reason || !payment) {
+        await this.prisma.whatsAppMessage.update({ where: { id: message.id }, data: { status: 'SKIPPED', error: reason } });
+        return false;
+      }
+      ctx = {
+        ...ctx,
+        paymentUrl: `${this.config.get('FRONTEND_URL', { infer: true })}/pagar/${payment.token}`,
+        pixCents: payment.pixCents,
+        cardCents: payment.cardCents,
+      };
+    }
+    const text = this.templates.render(this.templateKey(message), templateValues(ctx, message.kind === 'REMINDER_2H' ? 'short' : 'full'));
     const to = toInternationalBR(message.patient.phone ?? '');
     try {
       if (!to) throw new Error('Telefone inválido para WhatsApp');
@@ -307,8 +379,15 @@ export class WaOutboxService implements OnModuleInit {
     const stale = STALE_AFTER[m.kind];
     if (stale && now.getTime() - m.createdAt.getTime() > stale) return 'Expirou (WhatsApp estava desconectado)';
     const { clinic, patient, appointment } = m;
-    if (!clinic.remindersEnabled) return 'Lembretes desligados na clínica';
     if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) return 'Plano sem lembretes';
+    if (m.kind === 'PAYMENT') {
+      // Enviada a pedido da equipe: não depende das mensagens automáticas ligadas.
+      if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
+      if (!appointment) return 'Atendimento não existe mais';
+      if (appointment.status === AppointmentStatus.CANCELED) return 'Atendimento cancelado';
+      return null;
+    }
+    if (!clinic.remindersEnabled) return 'Lembretes desligados na clínica';
     const pref = PREF_OF[m.kind];
     const own = (patient.waPrefs as WaPrefs | null)?.[pref];
     if (own === false) return 'Desligado para este paciente';
@@ -345,26 +424,13 @@ export class WaOutboxService implements OnModuleInit {
       when: a ? describeWhen(a.startsAt, m.clinic.timezone, now) : undefined,
       meetingUrl: a?.videoCall ? a.meetingUrl : null,
       askConfirmation,
-      wholeSeries: m.dedupeKey.startsWith('CANCELED_SERIES:'),
-      variant: Math.floor(Math.random() * 6),
     };
   }
 
-  private render(m: QueuedMessage, ctx: MessageContext): string {
-    switch (m.kind) {
-      case 'BOOKED':
-        return bookedText(ctx);
-      case 'REMINDER_24H':
-        return reminder24hText(ctx);
-      case 'REMINDER_2H':
-        return reminder2hText(ctx);
-      case 'CANCELED':
-        return canceledText(ctx);
-      case 'RESCHEDULED':
-        return rescheduledText(ctx);
-      case 'BIRTHDAY':
-        return birthdayText(ctx);
-    }
+  /** Qual modelo de texto usar (o cancelamento da repetição inteira tem texto próprio). */
+  private templateKey(m: QueuedMessage): TemplateKey {
+    if (m.kind === 'CANCELED' && m.dedupeKey.startsWith('CANCELED_SERIES:')) return 'CANCELED_SERIES';
+    return m.kind;
   }
 
   /** Quantas sessões seguintes da repetição ficaram marcadas (aviso de agendamento). */
@@ -428,8 +494,9 @@ export class WaOutboxService implements OnModuleInit {
     // Respondeu: os próximos lembretes desta sessão não pedem resposta de novo.
     await this.prisma.whatsAppMessage.updateMany({ where: { appointmentId: id, asksReply: true }, data: { asksReply: false } });
 
-    const ctx = this.context(m, now);
-    await this.connection.sendText(replyTo, replyAckText(choice, ctx)).catch((e: Error) => this.logger.warn(`Falha ao responder: ${e.message}`));
+    const key = ({ 1: 'REPLY_CONFIRMED', 2: 'REPLY_CANCELED', 3: 'REPLY_RESCHEDULE' } as const)[choice];
+    const text = this.templates.render(key, templateValues(this.context(m, now)));
+    await this.connection.sendText(replyTo, text).catch((e: Error) => this.logger.warn(`Falha ao responder: ${e.message}`));
   }
 
   private async sendNotice(jid: string, m: QueuedMessage): Promise<void> {
@@ -437,7 +504,7 @@ export class WaOutboxService implements OnModuleInit {
     if (Date.now() - last < 24 * HOUR) return;
     this.noticeSentAt.set(jid, Date.now());
     await this.connection
-      .sendText(jid, automatedNoticeText(m.clinic.name, m.appointment?.professional.whatsappPhone))
+      .sendText(jid, this.templates.render('AUTOMATED_NOTICE', templateValues({ patientName: m.patient.name, clinicName: m.clinic.name, contactPhone: m.appointment?.professional.whatsappPhone })))
       .catch((e: Error) => this.logger.warn(`Falha ao responder: ${e.message}`));
   }
 

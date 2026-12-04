@@ -7,7 +7,7 @@ import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, Roles, SkipCsrf } from '../common/decorators';
 import { OAuthStateCookie } from '../common/oauth-state-cookie';
 import { Env } from '../config/env';
-import { CheckoutDto, UpdatePaymentSettingsDto } from './payments.dto';
+import { CheckoutDto, PaymentLinkDto, UpdatePaymentSettingsDto } from './payments.dto';
 import { PaymentLinkView, PaymentSettingsView, PaymentsService, PublicPaymentView } from './payments.service';
 
 @Controller()
@@ -36,8 +36,12 @@ export class PaymentsController {
   /** Gera (ou renova) o link de pagamento do atendimento para enviar ao paciente. */
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post('appointments/:id/payment-link')
-  link(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<PaymentLinkView> {
-    return this.payments.createLink(user, id);
+  link(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: PaymentLinkDto,
+  ): Promise<PaymentLinkView> {
+    return this.payments.createLink(user, id, dto.sendWhatsApp === true);
   }
 }
 
