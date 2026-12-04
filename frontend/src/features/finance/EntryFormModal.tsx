@@ -41,6 +41,8 @@ export interface EntryPreset {
   appointmentId?: string;
   professionalId?: string;
   amountCents?: number | null;
+  /** Forma de pagamento combinada no agendamento. */
+  method?: PaymentMethod | null;
   /** Lançamento existente a corrigir (modo edição). */
   entry?: FinancialEntry;
 }
@@ -90,7 +92,7 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
       : {
           type: preset.type ?? 'INCOME',
           amount: centsToInput(preset.amountCents),
-          method: 'PIX',
+          method: preset.method ?? 'PIX',
           category: preset.type === 'EXPENSE' ? '' : 'Consulta',
           description: '',
           date: format(new Date(), 'yyyy-MM-dd'),
@@ -128,6 +130,8 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.financeAll });
+      // Recebimento de um atendimento: ele passa de "A receber" para "Pago".
+      if (preset.appointmentId || editing?.appointment) void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
       toast.success(editing ? 'Lançamento atualizado' : type === 'EXPENSE' ? 'Despesa registrada' : 'Recebimento registrado');
       onDone();
     },

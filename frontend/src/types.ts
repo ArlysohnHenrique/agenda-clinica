@@ -60,6 +60,8 @@ export interface Appointment {
   /** Sala do Google Meet exclusiva deste atendimento (criada sob demanda). */
   meetingUrl: string | null;
   priceCents: number | null;
+  /** Forma de pagamento combinada no agendamento. */
+  paymentMethod: PaymentMethod | null;
   notes: string | null;
   reminderSentAt: string | null;
   patient: { id: string; name: string; phone: string | null };

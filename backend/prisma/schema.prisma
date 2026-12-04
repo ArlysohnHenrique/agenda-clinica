@@ -218,6 +218,8 @@ model Appointment {
   googleEventId  String?           @db.VarChar(255)
   // Valor combinado, em centavos (evita erros de arredondamento)
   priceCents     Int?
+  // Forma de pagamento combinada no agendamento (usada ao registrar o recebimento)
+  paymentMethod  PaymentMethod?
   notes          String?           @db.VarChar(1000)
   reminderSentAt DateTime?
   reminderError  String?           @db.VarChar(255)

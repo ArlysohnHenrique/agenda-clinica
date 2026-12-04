@@ -95,6 +95,17 @@ describe('repetição de atendimentos (e2e)', () => {
     expect(ok.body.skipped).toHaveLength(1);
   });
 
+  it('guarda a forma de pagamento combinada no atendimento e na série', async () => {
+    const single = await admin.post('/api/appointments').set(H).send(body(nextMondayAt14(70), { paymentMethod: 'PIX' })).expect(201);
+    expect(single.body.paymentMethod).toBe('PIX');
+    const changed = await admin.patch(`/api/appointments/${single.body.id}`).set(H).send({ paymentMethod: 'CASH' }).expect(200);
+    expect(changed.body.paymentMethod).toBe('CASH');
+    await admin.post('/api/appointments').set(H).send(body(nextMondayAt14(71), { paymentMethod: 'BITCOIN' })).expect(400);
+
+    const series = await admin.post('/api/appointments/series').set(H).send(body(nextMondayAt14(80), { frequency: 'WEEKLY', count: 2, paymentMethod: 'CREDIT_CARD' })).expect(201);
+    expect(series.body.created.map((a: { paymentMethod: string }) => a.paymentMethod)).toEqual(['CREDIT_CARD', 'CREDIT_CARD']);
+  });
+
   it('valida frequência e quantidade', async () => {
     const start = nextMondayAt14(30);
     await admin.post('/api/appointments/series').set(H).send(body(start, { frequency: 'DAILY', count: 3 })).expect(400);

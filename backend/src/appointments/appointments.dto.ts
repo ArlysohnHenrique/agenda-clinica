@@ -1,5 +1,5 @@
 import { PartialType } from '@nestjs/mapped-types';
-import { AppointmentStatus } from '@prisma/client';
+import { AppointmentStatus, PaymentMethod } from '@prisma/client';
 import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { OptionalText } from '../common/validation';
 
@@ -28,6 +28,11 @@ export class CreateAppointmentDto {
   @Min(0, { message: 'O valor não pode ser negativo' })
   @Max(100_000_000, { message: 'O valor máximo é R$ 1.000.000,00' })
   priceCents?: number | null;
+
+  /** Forma de pagamento combinada (sugerida ao registrar o recebimento). */
+  @IsOptional()
+  @IsEnum(PaymentMethod)
+  paymentMethod?: PaymentMethod | null;
 
   /** Atendimento por videochamada (o link enviado é o do profissional). */
   @IsOptional()

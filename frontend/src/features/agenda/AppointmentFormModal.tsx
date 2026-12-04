@@ -2,7 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addMinutes, addMonths, addWeeks, differenceInMinutes, format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { FileText, MessageCircle, Repeat } from 'lucide-react';
+import { CreditCard, FileText, MessageCircle, Repeat } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -12,14 +13,16 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api';
-import { centsToInput, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, parseMoney, STATUS_LABEL, whatsappLink } from '@/lib/format';
+import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, STATUS_LABEL, whatsappLink } from '@/lib/format';
 import { queryKeys, useAvailability, useTeam } from '@/lib/queries';
-import type { Appointment, AppointmentStatus } from '@/types';
-import { PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
+import type { Appointment, AppointmentStatus, PaymentMethod } from '@/types';
+import { isMobile, PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
 import { isWithinAvailability } from './availability';
 import { PatientPicker } from './PatientPicker';
 import { VideoCallActions } from './VideoCallActions';
 
+const METHODS = Object.keys(METHOD_LABEL) as PaymentMethod[];
+const FORM_ID = 'appointment-form';
 const DURATIONS = [15, 20, 30, 40, 45, 50, 60, 90, 120];
 const STATUSES = Object.keys(STATUS_LABEL) as AppointmentStatus[];
 
@@ -57,6 +60,7 @@ const schema = z.object({
     .refine((v) => !Number.isNaN(parseMoney(v)), 'Valor inválido (ex.: 150,00)')
     .refine((v) => (parseMoney(v) ?? 0) <= MAX_MONEY_CENTS, MAX_MONEY_MESSAGE),
   videoCall: z.boolean(),
+  paymentMethod: z.enum(['PIX', 'CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'BANK_TRANSFER', 'HEALTH_INSURANCE', 'OTHER']),
   repeat: z.boolean(),
   frequency: z.enum(['WEEKLY', 'BIWEEKLY', 'MONTHLY']),
   count: z.coerce.number({ message: 'Informe um número' }).int('Informe um número inteiro'),
@@ -103,6 +107,8 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
     control,
     handleSubmit,
     watch,
+    getValues,
+    setValue,
     formState: { errors },
   } = useForm<FormInput, unknown, FormData>({
     resolver: zodResolver(schema),
@@ -116,12 +122,22 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
       notes: editing?.notes ?? '',
       price: centsToInput(editing?.priceCents),
       videoCall: editing?.videoCall ?? false,
+      paymentMethod: editing?.paymentMethod ?? 'PIX',
       repeat: false,
       frequency: 'WEEKLY',
       count: 4,
       skipConflicts: false,
     },
   });
+  // Com um só profissional na clínica, ele já vem escolhido.
+  const onlyProfessionalId = professionals.length === 1 ? professionals[0].id : null;
+  useEffect(() => {
+    if (!editing && onlyProfessionalId && !getValues('professionalId')) setValue('professionalId', onlyProfessionalId, { shouldValidate: true });
+  }, [editing, onlyProfessionalId, getValues, setValue]);
+
+  // Ao salvar um novo agendamento, abre a janela da forma de pagamento antes de gravar.
+  const [paymentStep, setPaymentStep] = useState<FormData | null>(null);
+
   const [repeat, frequency, count, date, time, duration, selectedProfessionalId] = watch(['repeat', 'frequency', 'count', 'date', 'time', 'duration', 'professionalId']);
 
   // Encaixe fora do horário de atendimento: permitido, mas avisado.
@@ -136,7 +152,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
   const professionalName = professionals.find((p) => p.id === selectedProfessionalId)?.name ?? user?.name;
 
   const mutation = useMutation({
-    mutationFn: (data: FormData): Promise<Appointment | SeriesResult> => {
+    mutationFn: (data: FormData & { chargeNow?: boolean }): Promise<Appointment | SeriesResult> => {
       const startsAt = new Date(`${data.date}T${data.time}`);
       const body = {
         patientId: data.patient!.id,
@@ -145,6 +161,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         endsAt: addMinutes(startsAt, data.duration).toISOString(),
         notes: data.notes,
         priceCents: parseMoney(data.price),
+        paymentMethod: data.paymentMethod,
         videoCall: data.videoCall,
         ...(editing && { status: data.status }),
       };
@@ -159,13 +176,13 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
       }
       return api.post<Appointment>('/appointments', body);
     },
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
       if (result && 'created' in result) {
         toast.success(`${result.created.length} atendimentos marcados`, {
           description: result.skipped.length ? `Horários ocupados, não marcados: ${result.skipped.join('; ')}` : undefined,
         });
-      } else if (!editing && result.priceCents) {
+      } else if (!editing && result.priceCents && !variables.chargeNow) {
         // Já oferece a cobrança: um clique envia o link de pagamento pelo WhatsApp.
         toast.success('Agendamento criado', {
           duration: 10_000,
@@ -185,100 +202,141 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
     onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Erro ao salvar'),
   });
 
+  /** Salva e, no atendimento online, já manda a cobrança (PIX ou cartão) pelo WhatsApp. */
+  const saveAndCharge = async (data: FormData) => {
+    // No celular, a janela do WhatsApp precisa abrir ainda dentro do clique (senão o navegador bloqueia).
+    const popup = isMobile() ? window.open('', '_blank') : null;
+    let created: Appointment;
+    try {
+      created = (await mutation.mutateAsync({ ...data, chargeNow: true })) as Appointment;
+    } catch {
+      popup?.close(); // o erro ao salvar já aparece pela própria mutation
+      return;
+    }
+    try {
+      await sendPaymentLink(created, popup);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
+    } catch (error) {
+      toast.error('Agendamento salvo, mas a cobrança não foi enviada', { description: error instanceof ApiError ? error.message : undefined });
+    }
+  };
+
+  const onSubmit = (data: FormData) => {
+    if (editing) mutation.mutate(data);
+    else setPaymentStep(data);
+  };
+
   const durationOptions = (() => {
     const current = editing ? differenceInMinutes(new Date(editing.endsAt), start) : 30;
     return DURATIONS.includes(current) ? DURATIONS : [...DURATIONS, current].sort((a, b) => a - b);
   })();
 
   return (
-    <form onSubmit={handleSubmit((data) => mutation.mutate(data))} className="space-y-4" noValidate>
-      <Controller
-        control={control}
-        name="patient"
-        render={({ field }) => <PatientPicker value={field.value ?? null} onChange={field.onChange} error={errors.patient?.message} />}
-      />
+    // Os atalhos (recebimento, cobrança, sala do Meet) abrem outras janelas com formulários próprios:
+    // ficam FORA deste formulário, porque formulário dentro de formulário faz o navegador enviar o errado.
+    <div className="space-y-4">
+      <form id={FORM_ID} onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <Controller
+          control={control}
+          name="patient"
+          render={({ field }) => <PatientPicker value={field.value ?? null} onChange={field.onChange} error={errors.patient?.message} />}
+        />
 
-      {isProfessional ? (
-        // Profissional agenda apenas para si: o valor já vem preenchido no formulário.
-        <div className="space-y-1.5">
-          <span className="block text-sm font-medium text-slate-700">Profissional</span>
-          <p className="flex h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-600">{user?.name}</p>
+        {isProfessional ? (
+          // Profissional agenda apenas para si: o valor já vem preenchido no formulário.
+          <div className="space-y-1.5">
+            <span className="block text-sm font-medium text-slate-700">Profissional</span>
+            <p className="flex h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-600">{user?.name}</p>
+          </div>
+        ) : (
+          <Select label="Profissional" error={errors.professionalId?.message} {...register('professionalId')}>
+            <option value="">Selecione</option>
+            {professionals.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.specialty ? ` · ${p.specialty}` : ''}
+              </option>
+            ))}
+          </Select>
+        )}
+
+        <div className="grid grid-cols-3 gap-3">
+          <Input label="Data" type="date" error={errors.date?.message} {...register('date')} />
+          <Input label="Início" type="time" step={300} error={errors.time?.message} {...register('time')} />
+          <Select label="Duração" {...register('duration')}>
+            {durationOptions.map((d) => (
+              <option key={d} value={d}>
+                {d} min
+              </option>
+            ))}
+          </Select>
         </div>
-      ) : (
-        <Select label="Profissional" error={errors.professionalId?.message} {...register('professionalId')}>
-          <option value="">Selecione</option>
-          {professionals.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-              {p.specialty ? ` · ${p.specialty}` : ''}
-            </option>
-          ))}
-        </Select>
-      )}
 
-      <div className="grid grid-cols-3 gap-3">
-        <Input label="Data" type="date" error={errors.date?.message} {...register('date')} />
-        <Input label="Início" type="time" step={300} error={errors.time?.message} {...register('time')} />
-        <Select label="Duração" {...register('duration')}>
-          {durationOptions.map((d) => (
-            <option key={d} value={d}>
-              {d} min
-            </option>
-          ))}
-        </Select>
-      </div>
+        {outsideHours && (
+          <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            Fora do horário de atendimento de {professionalName}. Se for um encaixe combinado, pode salvar normalmente.
+          </p>
+        )}
 
-      {outsideHours && (
-        <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-          Fora do horário de atendimento de {professionalName}. Se for um encaixe combinado, pode salvar normalmente.
-        </p>
-      )}
+        {editing && (
+          <Select label="Situação" {...register('status')}>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABEL[s]}
+              </option>
+            ))}
+          </Select>
+        )}
 
-      {editing && (
-        <Select label="Situação" {...register('status')}>
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {STATUS_LABEL[s]}
-            </option>
-          ))}
-        </Select>
-      )}
+        {editing ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Valor (R$)" inputMode="decimal" placeholder="150,00" error={errors.price?.message} {...register('price')} />
+            <Select label="Forma de pagamento" {...register('paymentMethod')}>
+              {METHODS.map((m) => (
+                <option key={m} value={m}>
+                  {METHOD_LABEL[m]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : (
+          <Input label="Valor (R$)" inputMode="decimal" placeholder="150,00" error={errors.price?.message} {...register('price')} />
+        )}
 
-      <Input label="Valor (R$)" inputMode="decimal" placeholder="150,00" error={errors.price?.message} {...register('price')} />
+        <Checkbox label="Atendimento por videochamada" hint="Permite enviar o link da sala ao paciente pelo WhatsApp." {...register('videoCall')} />
 
-      <Checkbox label="Atendimento por videochamada" hint="Permite enviar o link da sala ao paciente pelo WhatsApp." {...register('videoCall')} />
+        {!editing && (
+          <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+            <Checkbox label="Repetir" hint="Marca os próximos atendimentos no mesmo horário, de uma vez." {...register('repeat')} />
+            {repeat && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Select label="Frequência" {...register('frequency')}>
+                    {FREQUENCIES.map((f) => (
+                      <option key={f.value} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    label="Quantas vezes (total)"
+                    type="number"
+                    min={2}
+                    max={MAX_COUNT[frequency]}
+                    inputMode="numeric"
+                    error={errors.count?.message}
+                    {...register('count')}
+                  />
+                </div>
+                <SeriesPreview date={date} time={time} frequency={frequency} count={Number(count)} />
+                <Checkbox label="Pular horários ocupados" hint="Sem isso, se alguma data já estiver ocupada, nada é marcado e as datas aparecem para você." {...register('skipConflicts')} />
+              </>
+            )}
+          </div>
+        )}
 
-      {!editing && (
-        <div className="space-y-3 rounded-xl border border-slate-200 p-3">
-          <Checkbox label="Repetir" hint="Marca os próximos atendimentos no mesmo horário, de uma vez." {...register('repeat')} />
-          {repeat && (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <Select label="Frequência" {...register('frequency')}>
-                  {FREQUENCIES.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </Select>
-                <Input
-                  label="Quantas vezes (total)"
-                  type="number"
-                  min={2}
-                  max={MAX_COUNT[frequency]}
-                  inputMode="numeric"
-                  error={errors.count?.message}
-                  {...register('count')}
-                />
-              </div>
-              <SeriesPreview date={date} time={time} frequency={frequency} count={Number(count)} />
-              <Checkbox label="Pular horários ocupados" hint="Sem isso, se alguma data já estiver ocupada, nada é marcado e as datas aparecem para você." {...register('skipConflicts')} />
-            </>
-          )}
-        </div>
-      )}
-
-      <Textarea label="Observações" error={errors.notes?.message} {...register('notes')} />
+        <Textarea label="Observações" error={errors.notes?.message} {...register('notes')} />
+      </form>
 
       {editing?.seriesId && <CancelFollowing appointment={editing} onDone={onDone} />}
 
@@ -288,11 +346,102 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         <Button variant="secondary" onClick={onDone}>
           Cancelar
         </Button>
-        <Button type="submit" loading={mutation.isPending}>
+        <Button type="submit" form={FORM_ID} loading={mutation.isPending}>
           Salvar
         </Button>
       </div>
-    </form>
+
+      <Modal open={paymentStep !== null} onClose={() => setPaymentStep(null)} title="Forma de pagamento" description={paymentStep ? paymentSummary(paymentStep) : undefined}>
+        {paymentStep && (
+          <PaymentStep
+            data={paymentStep}
+            saving={mutation.isPending}
+            onBack={() => setPaymentStep(null)}
+            onSave={(method) => {
+              setValue('paymentMethod', method);
+              mutation.mutate({ ...paymentStep, paymentMethod: method });
+            }}
+            onSaveAndCharge={(method) => {
+              setValue('paymentMethod', method);
+              void saveAndCharge({ ...paymentStep, paymentMethod: method });
+            }}
+          />
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+function paymentSummary(data: FormData): string {
+  const cents = parseMoney(data.price);
+  const who = data.patient?.name ?? '';
+  return cents ? `${who} · ${formatMoney(cents)}` : who;
+}
+
+/**
+ * Janela que aparece ao salvar um novo agendamento: como o paciente vai pagar (Pix já marcado).
+ * No atendimento por videochamada, também oferece mandar a cobrança online na hora.
+ */
+function PaymentStep({
+  data,
+  saving,
+  onBack,
+  onSave,
+  onSaveAndCharge,
+}: {
+  data: FormData;
+  saving: boolean;
+  onBack: () => void;
+  onSave: (method: PaymentMethod) => void;
+  onSaveAndCharge: (method: PaymentMethod) => void;
+}) {
+  const [method, setMethod] = useState<PaymentMethod>(data.paymentMethod);
+  const hasPrice = !!parseMoney(data.price);
+  const canCharge = data.videoCall && !data.repeat;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Forma de pagamento">
+        {METHODS.map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={method === m}
+            onClick={() => setMethod(m)}
+            className={
+              method === m
+                ? 'rounded-xl border-2 border-brand-500 bg-brand-50 px-3 py-2.5 text-left text-sm font-semibold text-brand-800'
+                : 'rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+            }
+          >
+            {METHOD_LABEL[m]}
+          </button>
+        ))}
+      </div>
+      {data.repeat && <p className="text-xs text-slate-500">Vale para todos os atendimentos da repetição.</p>}
+
+      {canCharge && (
+        <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-3 text-sm text-slate-700">
+          <p className="font-medium text-slate-900">Atendimento online</p>
+          <p className="mt-0.5 text-xs text-slate-600">
+            {hasPrice ? 'Envie já a cobrança: o paciente recebe no WhatsApp um link para pagar por PIX ou cartão.' : 'Informe o valor do atendimento para enviar a cobrança.'}
+          </p>
+          <Button className="mt-3 w-full" disabled={!hasPrice} loading={saving} onClick={() => onSaveAndCharge(method)}>
+            <CreditCard className="size-4" /> Salvar e enviar cobrança
+          </Button>
+        </div>
+      )}
+
+      <div className="flex justify-end gap-2 pt-1">
+        <Button variant="secondary" onClick={onBack}>
+          Voltar
+        </Button>
+        <Button variant={canCharge && hasPrice ? 'secondary' : 'primary'} loading={saving} onClick={() => onSave(method)}>
+          Salvar
+        </Button>
+      </div>
+    </div>
   );
 }
 

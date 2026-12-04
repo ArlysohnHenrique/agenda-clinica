@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, isToday } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { Copy, CreditCard, MessageCircle } from 'lucide-react';
+import { Copy, CreditCard, MessageCircle, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
+import { EntryFormModal } from '@/features/finance/EntryFormModal';
 import { Badge } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
-import { formatMoney, whatsappLinks } from '@/lib/format';
+import { formatMoney, METHOD_LABEL, whatsappLinks } from '@/lib/format';
 import { queryKeys } from '@/lib/queries';
 import type { Appointment, PaymentLink } from '@/types';
 
@@ -35,15 +37,15 @@ export function paymentMessage(appointment: Appointment, link: PaymentLink): str
   return `Olá, ${firstName}! Segue o link para pagar seu atendimento de ${when} com ${appointment.professional.name}:\n\n${link.url}\n\n${amounts}`;
 }
 
-const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+export const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 /**
  * Gera o link de pagamento e abre o WhatsApp com a mensagem pronta.
  * No celular a janela é aberta antes da resposta do servidor (senão o navegador bloqueia).
  * Sem telefone válido, copia a mensagem para colar onde quiser.
  */
-export async function sendPaymentLink(appointment: Appointment): Promise<PaymentLink> {
-  const popup = isMobile() && appointment.patient.phone ? window.open('', '_blank') : null;
+export async function sendPaymentLink(appointment: Appointment, preopened?: Window | null): Promise<PaymentLink> {
+  const popup = preopened !== undefined ? preopened : isMobile() && appointment.patient.phone ? window.open('', '_blank') : null;
   try {
     const link = await api.post<PaymentLink>(`/appointments/${appointment.id}/payment-link`);
     const message = paymentMessage(appointment, link);
@@ -66,8 +68,12 @@ export async function sendPaymentLink(appointment: Appointment): Promise<Payment
 /** Dentro do agendamento: situação do pagamento e o botão de cobrar pelo WhatsApp. */
 export function PaymentActions({ appointment }: { appointment: Appointment }) {
   const queryClient = useQueryClient();
+  const { hasRole } = useAuth();
   const [link, setLink] = useState<PaymentLink | null>(null);
+  const [registering, setRegistering] = useState(false);
   const state = paymentState(appointment);
+  // Registrar recebimento é do financeiro (administrador e recepção).
+  const canRegister = hasRole('ADMIN', 'RECEPTIONIST');
 
   const charge = useMutation({
     mutationFn: () => sendPaymentLink(appointment),
@@ -97,7 +103,24 @@ export function PaymentActions({ appointment }: { appointment: Appointment }) {
         <Button size="sm" onClick={() => charge.mutate()} loading={charge.isPending}>
           <CreditCard className="size-4" /> Cobrar pelo WhatsApp (PIX ou cartão)
         </Button>
+        {canRegister && (
+          <Button size="sm" variant="secondary" onClick={() => setRegistering(true)}>
+            <Wallet className="size-4" /> Registrar recebimento{appointment.paymentMethod ? ` (${METHOD_LABEL[appointment.paymentMethod]})` : ''}
+          </Button>
+        )}
       </div>
+      <EntryFormModal
+        open={registering}
+        onClose={() => setRegistering(false)}
+        preset={{
+          type: 'INCOME',
+          patient: { id: appointment.patient.id, name: appointment.patient.name },
+          appointmentId: appointment.id,
+          professionalId: appointment.professional.id,
+          amountCents: appointment.priceCents,
+          method: appointment.paymentMethod,
+        }}
+      />
       {link && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span>
