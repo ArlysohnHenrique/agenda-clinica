@@ -248,7 +248,7 @@ railway up --ci        # publica a versão atual (o projeto já está vinculado)
 railway logs           # acompanha o servidor
 ```
 
-Variáveis do serviço no Railway: `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `NODE_ENV=production`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `RECORDS_ENCRYPTION_KEY`, `FRONTEND_URL` e `PUBLIC_API_URL` (o endereço do serviço, o segundo terminando em `/api`). Ao ligar um domínio próprio depois, atualize essas duas últimas.
+Variáveis do serviço no Railway: `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `NODE_ENV=production`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `RECORDS_ENCRYPTION_KEY`, `FRONTEND_URL` e `PUBLIC_API_URL` (o endereço do serviço, o segundo terminando em `/api`). Ao ligar um domínio próprio depois, atualize essas duas últimas. Defina também `CLIENT_IP_HEADER=x-real-ip`: no Railway, o `X-Forwarded-For` termina no IP de um servidor de borda do próprio Railway (que muda a cada requisição), e sem essa variável o limite de tentativas e o bloqueio de login não enxergam o IP de cada visitante.
 
 O `package-lock.json` (backend e frontend) e a pasta `backend/prisma/migrations` já fazem parte do projeto: mantenha-os no git. O lockfile fixa as versões das bibliotecas (a imagem Docker usa `npm ci`), e em produção o container aplica as migrações ao iniciar. Ao mudar o `schema.prisma`, rode `npx prisma migrate dev --name descricao-da-mudanca` para gerar uma migração nova e faça commit dela.
 

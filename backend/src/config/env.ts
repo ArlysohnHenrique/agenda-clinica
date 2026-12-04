@@ -50,6 +50,14 @@ const envSchema = z.object({
   // Endereço de retorno da autorização. Padrão: PUBLIC_API_URL + /mercadopago/callback
   MERCADOPAGO_REDIRECT_URI: optionalString,
 
+  // Cabeçalho com o IP do visitante, preenchido pela hospedagem (Railway: x-real-ip). Sem ele, usa X-Forwarded-For.
+  // Só defina com um cabeçalho que a hospedagem sobrescreve (senão o visitante escolhe o próprio IP).
+  CLIENT_IP_HEADER: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined))
+    .refine((v) => v === undefined || /^[a-z0-9-]{1,64}$/i.test(v), 'nome de cabeçalho inválido'),
+
   // Pasta com o build do frontend. Definida só na hospedagem em serviço único (Dockerfile da raiz).
   STATIC_DIR: optionalString,
 

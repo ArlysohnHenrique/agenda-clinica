@@ -6,6 +6,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { json, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import { trustedClientIp } from './common/client-ip';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { Env } from './config/env';
 
@@ -18,6 +19,9 @@ export function configureApp(app: NestExpressApplication): void {
 
   // Atrás de proxy/hospedagem (Railway, Render, Nginx) para que req.ip seja o IP real.
   if (config.get('NODE_ENV', { infer: true }) === 'production') app.set('trust proxy', 1);
+  // Hospedagem que informa o IP do visitante num cabeçalho próprio (Railway: X-Real-IP). Ver client-ip.ts.
+  const clientIpHeader = config.get('CLIENT_IP_HEADER', { infer: true });
+  if (clientIpHeader) app.use(trustedClientIp(clientIpHeader));
 
   app.disable('x-powered-by');
   app.use(helmet());
