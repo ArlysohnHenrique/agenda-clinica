@@ -30,12 +30,13 @@ export function Modal({ open, title, description, onClose, children, decoration 
       onClick={(event) => {
         if (event.target === ref.current) onClose();
       }}
-      className="m-auto w-full max-w-lg overflow-hidden rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-slate-900/40 backdrop:backdrop-blur-sm"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-slate-900/40 backdrop:backdrop-blur-sm"
     >
       {open && decoration}
       {open && (
-        <div className="relative p-6">
-          <div className="mb-5 flex items-start justify-between gap-4">
+        // Em telas baixas o título fica fixo e só o conteúdo rola (a barra aparece apenas se precisar).
+        <div className="relative flex max-h-[calc(100dvh-2rem)] flex-col p-6">
+          <div className="mb-5 flex shrink-0 items-start justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
               {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
@@ -44,7 +45,7 @@ export function Modal({ open, title, description, onClose, children, decoration 
               <X className="size-5" />
             </button>
           </div>
-          {children}
+          <div className="-mx-6 -mb-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6">{children}</div>
         </div>
       )}
       {/* Avisos visíveis por cima do modal (ver AppToaster). */}

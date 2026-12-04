@@ -90,13 +90,13 @@ export function AppLayout() {
   return (
     <div className="min-h-screen lg:pl-64">
       {/* Menu fixo no desktop */}
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200/70 bg-white lg:block">{sidebar}</aside>
+      <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-slate-200/70 bg-white lg:block">{sidebar}</aside>
 
       {/* Menu deslizante no celular */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} aria-hidden />
-          <aside className="absolute inset-y-0 left-0 w-72 bg-white shadow-xl">
+          <aside className="absolute inset-y-0 left-0 w-72 overflow-y-auto bg-white shadow-xl">
             <button type="button" className="absolute right-3 top-3 rounded-lg p-2 text-slate-400" onClick={() => setMobileOpen(false)} aria-label="Fechar menu">
               <X className="size-5" />
             </button>
