@@ -1,5 +1,5 @@
 import { Role } from '@prisma/client';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { NormalizeEmail, OptionalText, PASSWORD_MESSAGE, PASSWORD_REGEX, Trim } from '../common/validation';
 
@@ -159,6 +159,20 @@ export class UpdateProfessionalProfileDto {
   @IsString()
   @MaxLength(80)
   docCity?: string | null;
+
+  /** Valor da consulta marcada pela página pública (em centavos). Vazio: sem valor. */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsInt({ message: 'Valor inválido' })
+  @Min(0, { message: 'Valor inválido' })
+  @Max(10_000_000, { message: 'Valor alto demais' })
+  bookingPriceCents?: number | null;
+
+  /** WhatsApp que recebe o aviso do paciente que agendou pela página pública. */
+  @IsOptional()
+  @OptionalText()
+  @Matches(/^[0-9()+ -]{8,20}$/, { message: 'WhatsApp inválido' })
+  whatsappPhone?: string | null;
 }
 
 export class UploadImageDto {

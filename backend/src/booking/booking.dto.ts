@@ -41,6 +41,11 @@ export class CreateBookingDto {
   @IsBoolean()
   whatsappOptIn?: boolean;
 
+  /** Quer pagar agora (PIX ou cartão). Sem isso, o atendimento fica "A receber". */
+  @IsOptional()
+  @IsBoolean()
+  payNow?: boolean;
+
   /** Campo invisível para pessoas. Se vier preenchido, é um robô. */
   @IsOptional()
   @IsString()

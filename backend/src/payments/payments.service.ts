@@ -300,20 +300,7 @@ export class PaymentsService {
     if (appointment.status === AppointmentStatus.CANCELED) throw new BadRequestException('Atendimento cancelado.');
     if (appointment.financialEntries.length > 0) throw new BadRequestException('Este atendimento já está pago.');
 
-    const { clinic } = appointment;
-    const amounts = {
-      baseCents: appointment.priceCents,
-      pixCents: clinic.paymentsPassFees ? grossUp(appointment.priceCents, clinic.pixFeeBps) : appointment.priceCents,
-      cardCents: clinic.paymentsPassFees ? grossUp(appointment.priceCents, clinic.cardFeeBps) : appointment.priceCents,
-      expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000),
-    };
-
-    // Reaproveita a cobrança em aberto (o link já enviado continua valendo, com o valor atualizado).
-    const pending = await this.prisma.payment.findFirst({ where: { appointmentId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
-    const payment = pending
-      ? await this.prisma.payment.update({ where: { id: pending.id }, data: amounts })
-      : await this.prisma.payment.create({ data: { ...amounts, clinicId: actor.clinicId, appointmentId, token: randomToken(32) } });
-
+    const payment = await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents);
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_PAYMENT_LINK', entity: 'Appointment', entityId: appointmentId });
     return {
       url: `${this.config.get('FRONTEND_URL', { infer: true })}/pagar/${payment.token}`,
@@ -321,6 +308,32 @@ export class PaymentsService {
       pixCents: payment.pixCents,
       cardCents: payment.cardCents,
     };
+  }
+
+  /**
+   * Paciente que agendou pela página pública e quer pagar na hora: cria a cobrança do atendimento
+   * e devolve o token da página /pagar. Sem Mercado Pago conectado ou sem valor, não há cobrança (null).
+   */
+  async createForOnlineBooking(clinicId: string, appointmentId: string): Promise<string | null> {
+    const appointment = await this.prisma.appointment.findFirst({ where: { id: appointmentId, clinicId }, include: { clinic: true } });
+    if (!appointment?.clinic.mpAccessTokenEnc || !appointment.priceCents || appointment.priceCents <= 0) return null;
+    const payment = await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents);
+    await this.audit.log({ clinicId, userId: null, action: 'CREATE_PAYMENT_LINK', entity: 'Appointment', entityId: appointmentId });
+    return payment.token;
+  }
+
+  /** Reaproveita a cobrança em aberto (o link já enviado continua valendo, com o valor atualizado). */
+  private async upsertPayment(clinic: Clinic, appointmentId: string, priceCents: number) {
+    const amounts = {
+      baseCents: priceCents,
+      pixCents: clinic.paymentsPassFees ? grossUp(priceCents, clinic.pixFeeBps) : priceCents,
+      cardCents: clinic.paymentsPassFees ? grossUp(priceCents, clinic.cardFeeBps) : priceCents,
+      expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000),
+    };
+    const pending = await this.prisma.payment.findFirst({ where: { appointmentId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
+    return pending
+      ? this.prisma.payment.update({ where: { id: pending.id }, data: amounts })
+      : this.prisma.payment.create({ data: { ...amounts, clinicId: clinic.id, appointmentId, token: randomToken(32) } });
   }
 
   // ---------- página pública do paciente ----------

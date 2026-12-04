@@ -131,7 +131,7 @@ export function whatsappLinks(phone: string, text: string, userAgent = navigator
 }
 
 /** Telefone brasileiro → formato internacional sem símbolos (55 + DDD + número). Inválido → null. */
-function toWhatsAppNumber(phone: string): string | null {
+export function toWhatsAppNumber(phone: string): string | null {
   const digits = phone.replace(/\D/g, '');
   return /^55\d{10,11}$/.test(digits) ? digits : /^\d{10,11}$/.test(digits) ? `55${digits}` : null;
 }

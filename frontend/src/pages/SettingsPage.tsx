@@ -11,6 +11,7 @@ import { GoogleConnectCard } from '@/features/agenda/GoogleConnectCard';
 import { AvailabilityEditor } from '@/features/availability/AvailabilityEditor';
 import { CalendarFeedCard } from '@/features/calendar/CalendarFeedCard';
 import { ProfessionalProfileCard } from '@/features/documents/ProfessionalProfileCard';
+import { OnlineBookingProfileCard } from '@/features/booking/OnlineBookingProfileCard';
 import { api, ApiError } from '@/lib/api';
 import { ROLE_LABEL } from '@/lib/format';
 import { passwordSchema } from '@/lib/validation';
@@ -104,11 +105,14 @@ export function SettingsPage() {
       {user.role !== 'RECEPTIONIST' && (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-5">
           {/* Mais largo que os cartões do Google: cada faixa de horário cabe numa linha só. */}
-          <Card className="p-6 lg:col-span-3">
-            <h2 className="font-semibold text-slate-900">Meus horários de atendimento</h2>
-            <p className="mb-4 mt-1 text-sm text-slate-500">Usados no agendamento online da clínica.</p>
-            <AvailabilityEditor userId={user.id} />
-          </Card>
+          <div className="space-y-6 lg:col-span-3">
+            <Card className="p-6">
+              <h2 className="font-semibold text-slate-900">Meus horários de atendimento</h2>
+              <p className="mb-4 mt-1 text-sm text-slate-500">Usados no agendamento online da clínica.</p>
+              <AvailabilityEditor userId={user.id} />
+            </Card>
+            <OnlineBookingProfileCard userId={user.id} />
+          </div>
           <div className="space-y-6 lg:col-span-2">
             <GoogleConnectCard />
             <CalendarFeedCard />

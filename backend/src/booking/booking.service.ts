@@ -3,6 +3,7 @@ import { AppointmentSource, AppointmentStatus, Role } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { assertNoOverlap, FREE_SLOT_STATUSES, serializable, Tx } from '../common/scheduling';
 import { addDaysYmd, zonedParts, zonedToUtc } from '../common/timezone';
+import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBookingDto } from './booking.dto';
 import { computeSlots, Interval } from './slots';
@@ -21,13 +22,20 @@ const MAX_OPEN_ONLINE_PER_PHONE = 3;
 export interface PublicClinic {
   name: string;
   timezone: string;
-  professionals: { id: string; name: string; specialty: string | null }[];
+  /** A clínica recebe pagamentos online (Mercado Pago conectado). */
+  acceptsPayments: boolean;
+  professionals: { id: string; name: string; specialty: string | null; priceCents: number | null }[];
 }
 
 export interface BookingConfirmation {
   startsAt: Date;
   endsAt: Date;
   professionalName: string;
+  priceCents: number | null;
+  /** Token da página /pagar quando o paciente escolheu pagar agora. */
+  paymentToken: string | null;
+  /** WhatsApp do profissional para o paciente avisar que agendou. */
+  professionalWhatsapp: string | null;
 }
 
 /**
@@ -41,6 +49,7 @@ export class BookingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly payments: PaymentsService,
   ) {}
 
   async getClinic(slug: string): Promise<PublicClinic> {
@@ -52,10 +61,15 @@ export class BookingService {
         role: { in: [Role.ADMIN, Role.PROFESSIONAL] },
         availability: { some: {} },
       },
-      select: { id: true, name: true, specialty: true },
+      select: { id: true, name: true, specialty: true, bookingPriceCents: true },
       orderBy: { name: 'asc' },
     });
-    return { name: clinic.name, timezone: clinic.timezone, professionals };
+    return {
+      name: clinic.name,
+      timezone: clinic.timezone,
+      acceptsPayments: clinic.acceptsPayments,
+      professionals: professionals.map(({ bookingPriceCents, ...p }) => ({ ...p, priceCents: bookingPriceCents && bookingPriceCents > 0 ? bookingPriceCents : null })),
+    };
   }
 
   async getSlots(slug: string, professionalId: string, ymd: string): Promise<string[]> {
@@ -72,18 +86,19 @@ export class BookingService {
     if (dto.website) {
       // Robô: fingimos sucesso para não ensinar a ele como contornar.
       this.logger.warn(`Agendamento descartado (honeypot) na clínica ${clinic.id}`);
-      return { startsAt, endsAt: startsAt, professionalName: '' };
+      return { startsAt, endsAt: startsAt, professionalName: '', priceCents: null, paymentToken: null, professionalWhatsapp: null };
     }
 
     await this.assertBookingLimits(clinic.id, dto.phone);
 
-    return serializable(this.prisma, async (tx) => {
+    const appointment = await serializable(this.prisma, async (tx) => {
       const slot = (await this.slotsFor(tx, clinic, dto.professionalId, ymd)).find((s) => s.start.getTime() === startsAt.getTime());
       if (!slot) throw new ConflictException('Este horário não está mais disponível. Escolha outro.');
       await assertNoOverlap(tx, dto.professionalId, slot.start, slot.end);
 
+      const { bookingPriceCents } = await tx.user.findUniqueOrThrow({ where: { id: dto.professionalId }, select: { bookingPriceCents: true } });
       const patientId = await this.findOrCreatePatient(tx, clinic.id, dto);
-      const appointment = await tx.appointment.create({
+      const created = await tx.appointment.create({
         data: {
           clinicId: clinic.id,
           patientId,
@@ -91,12 +106,31 @@ export class BookingService {
           startsAt: slot.start,
           endsAt: slot.end,
           source: AppointmentSource.ONLINE,
+          // Com valor, o atendimento já entra como "A receber" (ou é pago agora pelo link).
+          priceCents: bookingPriceCents && bookingPriceCents > 0 ? bookingPriceCents : null,
         },
-        select: { id: true, startsAt: true, endsAt: true, professional: { select: { name: true } } },
+        select: { id: true, startsAt: true, endsAt: true, priceCents: true, professional: { select: { name: true, whatsappPhone: true } } },
       });
-      await this.audit.log({ clinicId: clinic.id, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: appointment.id, ip });
-      return { startsAt: appointment.startsAt, endsAt: appointment.endsAt, professionalName: appointment.professional.name };
+      await this.audit.log({ clinicId: clinic.id, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: created.id, ip });
+      return created;
     });
+
+    // A cobrança fica fora da transação: se falhar, o horário continua marcado (e "A receber").
+    let paymentToken: string | null = null;
+    if (dto.payNow && appointment.priceCents && clinic.acceptsPayments) {
+      paymentToken = await this.payments.createForOnlineBooking(clinic.id, appointment.id).catch((error: Error) => {
+        this.logger.warn(`Cobrança do agendamento online não criada: ${error.message}`);
+        return null;
+      });
+    }
+    return {
+      startsAt: appointment.startsAt,
+      endsAt: appointment.endsAt,
+      professionalName: appointment.professional.name,
+      priceCents: appointment.priceCents,
+      paymentToken,
+      professionalWhatsapp: appointment.professional.whatsappPhone,
+    };
   }
 
   // ---------- auxiliares ----------
@@ -129,10 +163,11 @@ export class BookingService {
   private async findClinic(slug: string) {
     const clinic = await this.prisma.clinic.findFirst({
       where: { slug, onlineBookingEnabled: true },
-      select: { id: true, name: true, timezone: true },
+      select: { id: true, name: true, timezone: true, mpAccessTokenEnc: true },
     });
     if (!clinic) throw new NotFoundException('Página de agendamento não encontrada');
-    return clinic;
+    const { mpAccessTokenEnc, ...rest } = clinic;
+    return { ...rest, acceptsPayments: !!mpAccessTokenEnc };
   }
 
   private async slotsFor(db: Tx, clinic: { id: string; timezone: string }, professionalId: string, ymd: string): Promise<Interval[]> {

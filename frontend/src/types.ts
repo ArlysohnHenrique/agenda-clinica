@@ -141,7 +141,19 @@ export interface AvailabilityItem {
 export interface PublicClinic {
   name: string;
   timezone: string;
-  professionals: { id: string; name: string; specialty: string | null }[];
+  /** A clínica recebe pagamentos online (Mercado Pago conectado). */
+  acceptsPayments: boolean;
+  professionals: { id: string; name: string; specialty: string | null; priceCents: number | null }[];
+}
+
+/** Resposta do agendamento pela página pública. */
+export interface BookingConfirmation {
+  startsAt: string;
+  professionalName: string;
+  priceCents: number | null;
+  /** Token da página /pagar quando o paciente escolheu pagar agora. */
+  paymentToken: string | null;
+  professionalWhatsapp: string | null;
 }
 
 /** Dados profissionais impressos nos documentos (receituário, atestado, laudo, recibo). */
@@ -159,6 +171,9 @@ export interface ProfessionalProfile {
   docPhone: string | null;
   docAddress: string | null;
   docCity: string | null;
+  /** Agendamento online: valor da consulta e WhatsApp que recebe o aviso do paciente. */
+  bookingPriceCents: number | null;
+  whatsappPhone: string | null;
   /** Data URL da imagem, pronta para <img src>. */
   logo: string | null;
   signature: string | null;

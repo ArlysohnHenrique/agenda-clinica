@@ -1,5 +1,5 @@
 /**
- * Agendamento online pela página pública: limites contra robôs e cadastro de paciente existente.
+ * Agendamento online pela página pública: valor, pagamento na hora, limites contra robôs e cadastro de paciente existente.
  * Roda contra um PostgreSQL de TESTE, como o security.e2e-spec.
  * (A rota de agendar aceita 5 pedidos por hora por IP: este arquivo faz no máximo 4.)
  */
@@ -51,11 +51,12 @@ describe('agendamento online (e2e)', () => {
     await admin.patch('/api/clinic').set(H).send({ slug: SLUG, onlineBookingEnabled: true }).expect(200);
     const items = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startMinute: 8 * 60, endMinute: 18 * 60, slotMinutes: 50 }));
     await admin.put(`/api/users/${professionalId}/availability`).set(H).send({ items }).expect(200);
+    await admin.patch('/api/users/me/profile').set(H).send({ bookingPriceCents: 15000, whatsappPhone: '(11) 98888-7777' }).expect(200);
 
     const date = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
     const res = await server().get(`/api/public/booking/${SLUG}/slots`).query({ professionalId, date }).expect(200);
     slots = res.body;
-    expect(slots.length).toBeGreaterThan(3);
+    expect(slots.length).toBeGreaterThan(5);
   });
 
   afterAll(async () => {
@@ -76,6 +77,30 @@ describe('agendamento online (e2e)', () => {
     // Volta para a lista, para o novo atendimento aparecer.
     expect(after.archivedAt).toBeNull();
     expect(await prisma.patient.count({ where: { clinicId, phone: PHONE } })).toBe(1);
+
+    // Sem pagar agora: o atendimento entra com o valor do profissional ("A receber") e sem cobrança.
+    const appointment = await prisma.appointment.findFirstOrThrow({ where: { patientId: patient.id }, include: { payments: true } });
+    expect(appointment.priceCents).toBe(15000);
+    expect(appointment.payments).toHaveLength(0);
+  });
+
+  it('pagar agora: com o Mercado Pago conectado, devolve a página de pagamento e o WhatsApp do profissional', async () => {
+    const before = await server().get(`/api/public/booking/${SLUG}`).expect(200);
+    expect(before.body.acceptsPayments).toBe(false);
+    expect(before.body.professionals[0].priceCents).toBe(15000);
+    // O WhatsApp do profissional só aparece depois de agendar.
+    expect(JSON.stringify(before.body)).not.toContain('98888');
+
+    await prisma.clinic.update({ where: { id: clinicId }, data: { mpAccessTokenEnc: 'conectado-no-teste', paymentsPassFees: false } });
+    expect((await server().get(`/api/public/booking/${SLUG}`).expect(200)).body.acceptsPayments).toBe(true);
+
+    const res = await book(slots[4], '11966665555', { payNow: true }).expect(201);
+    expect(res.body.priceCents).toBe(15000);
+    expect(res.body.professionalWhatsapp).toBe('(11) 98888-7777');
+    expect(res.body.paymentToken).toEqual(expect.any(String));
+
+    const page = await server().get(`/api/public/payments/${res.body.paymentToken}`).expect(200);
+    expect(page.body).toMatchObject({ status: 'PENDING', pixCents: 15000, cardCents: 15000, patientFirstName: 'Maria' });
   });
 
   it('o mesmo telefone não acumula mais de 3 agendamentos em aberto', async () => {
@@ -103,7 +128,7 @@ describe('agendamento online (e2e)', () => {
         source: 'ONLINE' as const,
       })),
     });
-    // 1 pelo site + 2 do teste anterior + 27 agora = 30 na última hora.
+    // 2 pelo site + 2 do teste anterior + 27 agora = 31 na última hora.
     const res = await book(slots[3], '11977776666').expect(429);
     expect(res.body.message).toContain('Muitos agendamentos');
   });

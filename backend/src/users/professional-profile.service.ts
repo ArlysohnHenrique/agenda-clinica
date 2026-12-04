@@ -22,6 +22,8 @@ export interface ProfessionalProfile {
   docPhone: string | null;
   docAddress: string | null;
   docCity: string | null;
+  bookingPriceCents: number | null;
+  whatsappPhone: string | null;
   /** Imagens como data URL, prontas para <img src>. */
   logo: string | null;
   signature: string | null;
@@ -62,6 +64,8 @@ const profileSelect = {
   docPhone: true,
   docAddress: true,
   docCity: true,
+  bookingPriceCents: true,
+  whatsappPhone: true,
   logoData: true,
   logoMime: true,
   signatureData: true,
@@ -96,11 +100,14 @@ export class ProfessionalProfileService {
 
   async update(actor: AuthUser, dto: UpdateProfessionalProfileDto): Promise<ProfessionalProfile> {
     const data = { ...dto, councilType: dto.councilType?.toUpperCase() ?? dto.councilType };
-    // A especialidade aparece na página pública de agendamento: na demo, fica como está.
-    if (dto.specialty !== undefined && (await this.demo.isDemoClinic(actor.clinicId))) {
-      const current = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { specialty: true } });
-      if ((dto.specialty ?? null) !== current.specialty) {
-        throw new ForbiddenException('Na conta de demonstração a especialidade não pode ser alterada (ela aparece na página pública).');
+    // Especialidade, valor e WhatsApp aparecem para quem agenda pela página pública: na demo, ficam como estão.
+    const publicFields = { specialty: 'a especialidade', bookingPriceCents: 'o valor da consulta', whatsappPhone: 'o WhatsApp' } as const;
+    const touched = (Object.keys(publicFields) as (keyof typeof publicFields)[]).filter((k) => dto[k] !== undefined);
+    if (touched.length > 0 && (await this.demo.isDemoClinic(actor.clinicId))) {
+      const current = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { specialty: true, bookingPriceCents: true, whatsappPhone: true } });
+      const changed = touched.find((k) => (dto[k] ?? null) !== current[k]);
+      if (changed) {
+        throw new ForbiddenException(`Na conta de demonstração não dá para mudar ${publicFields[changed]} (aparece na página pública).`);
       }
     }
     const row = await this.prisma.user.update({ where: { id: actor.id }, data, select: profileSelect });

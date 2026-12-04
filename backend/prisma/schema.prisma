@@ -103,6 +103,9 @@ model User {
   docPhone                  String?   @db.VarChar(20)
   docAddress                String?   @db.VarChar(255)
   docCity                   String?   @db.VarChar(80)
+  // Agendamento online: valor cobrado na consulta e WhatsApp que recebe o aviso do paciente
+  bookingPriceCents         Int?
+  whatsappPhone             String?   @db.VarChar(20)
   // Imagens dos documentos (PNG/JPEG/WebP, já reduzidas no navegador). Ficam no banco: a hospedagem não tem disco permanente.
   logoData                  Bytes?
   logoMime                  String?   @db.VarChar(20)

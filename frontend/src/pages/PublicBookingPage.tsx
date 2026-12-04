@@ -1,16 +1,18 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { clsx } from 'clsx';
-import { ArrowLeft, CalendarCheck, Stethoscope } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { ArrowLeft, CalendarCheck, CreditCard, MessageCircle, Stethoscope } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input } from '@/components/ui/Field';
 import { Spinner } from '@/components/ui/Spinner';
+import { buildBookingNotice, saveBookingNotice, type BookingNotice } from '@/features/booking/notice';
 import { api, ApiError } from '@/lib/api';
-import type { PublicClinic } from '@/types';
+import { formatMoney } from '@/lib/format';
+import type { BookingConfirmation, PublicClinic } from '@/types';
 
 const DAYS_SHOWN = 21;
 
@@ -42,10 +44,12 @@ const schema = z.object({
 });
 type FormData = z.infer<typeof schema>;
 
-interface Confirmation {
-  startsAt: string;
-  professionalName: string;
+interface Confirmation extends BookingConfirmation {
+  notice: BookingNotice | null;
 }
+
+/** Tempo para o paciente ler a confirmação antes de ir ao WhatsApp. */
+const WHATSAPP_DELAY_MS = 2500;
 
 /** Página pública: o paciente escolhe profissional, dia e horário, e informa os dados. */
 export function PublicBookingPage() {
@@ -60,6 +64,15 @@ export function PublicBookingPage() {
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
   const [done, setDone] = useState<Confirmation | null>(null);
+  const navigate = useNavigate();
+
+  // Agendou sem pagar agora: mostra a confirmação e leva ao WhatsApp do profissional.
+  const laterLink = done?.notice?.later;
+  useEffect(() => {
+    if (!laterLink) return;
+    const timer = window.setTimeout(() => window.location.assign(laterLink), WHATSAPP_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [laterLink]);
 
   const days = useMemo(() => {
     if (!clinic) return [];
@@ -99,6 +112,18 @@ export function PublicBookingPage() {
             {fullFmt.format(new Date(done.startsAt))}
             {done.professionalName && <> com {done.professionalName}</>}.
           </p>
+          {done.priceCents ? <p className="mt-2 text-sm text-amber-700">Valor de {formatMoney(done.priceCents)} a pagar.</p> : null}
+          {done.notice && (
+            <div className="mt-6 space-y-2">
+              <p className="text-sm text-slate-600">Abrindo o WhatsApp para você avisar {done.professionalName}…</p>
+              <a
+                href={done.notice.later}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                <MessageCircle className="size-4" /> Avisar pelo WhatsApp
+              </a>
+            </div>
+          )}
           <p className="mt-4 text-sm text-slate-500">Se precisar remarcar ou cancelar, entre em contato com a clínica.</p>
         </div>
       </Shell>
@@ -128,6 +153,7 @@ export function PublicBookingPage() {
                 >
                   <p className="font-medium text-slate-900">{p.name}</p>
                   {p.specialty && <p className="text-sm text-slate-500">{p.specialty}</p>}
+                  {p.priceCents && <p className="mt-1 text-sm font-medium text-slate-700">Consulta: {formatMoney(p.priceCents)}</p>}
                 </button>
               ))}
             </div>
@@ -187,7 +213,21 @@ export function PublicBookingPage() {
             slug={slug}
             professionalId={professionalId}
             startsAt={slot}
-            onBooked={setDone}
+            // Pagamento na hora só com valor definido e o Mercado Pago da clínica conectado.
+            payablePrice={clinic.acceptsPayments ? professional.priceCents : null}
+            onBooked={(result, patientName) => {
+              const notice = buildBookingNotice({
+                phone: result.professionalWhatsapp,
+                professionalName: result.professionalName,
+                patientName,
+                when: fullFmt?.format(new Date(result.startsAt)) ?? '',
+              });
+              if (result.paymentToken) {
+                // Vai pagar: o aviso pelo WhatsApp acontece na volta do pagamento.
+                if (notice) saveBookingNotice(result.paymentToken, notice);
+                navigate(`/pagar/${result.paymentToken}`);
+              } else setDone({ ...result, notice });
+            }}
             onSlotTaken={() => {
               setSlot('');
               void slotsQuery.refetch();
@@ -203,16 +243,20 @@ function BookingForm({
   slug,
   professionalId,
   startsAt,
+  payablePrice,
   onBooked,
   onSlotTaken,
 }: {
   slug: string;
   professionalId: string;
   startsAt: string;
-  onBooked: (c: Confirmation) => void;
+  payablePrice: number | null;
+  onBooked: (c: BookingConfirmation, patientName: string) => void;
   onSlotTaken: () => void;
 }) {
   const [error, setError] = useState('');
+  // Dados válidos aguardando a escolha: pagar agora ou só agendar.
+  const [askPayment, setAskPayment] = useState<FormData | null>(null);
   const {
     register,
     handleSubmit,
@@ -223,10 +267,11 @@ function BookingForm({
   });
 
   const mutation = useMutation({
-    mutationFn: (data: FormData) =>
-      api.post<Confirmation>(`/public/booking/${encodeURIComponent(slug)}/appointments`, { ...data, professionalId, startsAt }),
-    onSuccess: onBooked,
+    mutationFn: ({ data, payNow }: { data: FormData; payNow: boolean }) =>
+      api.post<BookingConfirmation>(`/public/booking/${encodeURIComponent(slug)}/appointments`, { ...data, professionalId, startsAt, payNow }),
+    onSuccess: (result, { data }) => onBooked(result, data.name),
     onError: (e) => {
+      setAskPayment(null);
       if (e instanceof ApiError && e.status === 409) {
         setError(e.message);
         onSlotTaken();
@@ -234,8 +279,34 @@ function BookingForm({
     },
   });
 
+  if (askPayment && payablePrice) {
+    const choose = (payNow: boolean) => mutation.mutate({ data: askPayment, payNow });
+    return (
+      <div className="space-y-4">
+        <div className="rounded-xl bg-slate-50 p-4 text-center">
+          <p className="text-sm text-slate-600">Valor da consulta</p>
+          <p className="text-2xl font-semibold text-slate-900">{formatMoney(payablePrice)}</p>
+        </div>
+        <p className="text-center font-medium text-slate-900">Deseja pagar agora?</p>
+        <Button className="w-full" loading={mutation.isPending && mutation.variables?.payNow} disabled={mutation.isPending} onClick={() => choose(true)}>
+          <CreditCard className="size-4" /> Pagar agora (PIX ou cartão)
+        </Button>
+        <Button variant="secondary" className="w-full" loading={mutation.isPending && !mutation.variables?.payNow} disabled={mutation.isPending} onClick={() => choose(false)}>
+          Só agendar (pagar depois)
+        </Button>
+        <button type="button" className="w-full text-sm text-slate-500 hover:underline" disabled={mutation.isPending} onClick={() => setAskPayment(null)}>
+          Voltar
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit((data) => mutation.mutate(data))} className="space-y-4" noValidate>
+    <form
+      onSubmit={handleSubmit((data) => (payablePrice ? setAskPayment(data) : mutation.mutate({ data, payNow: false })))}
+      className="space-y-4"
+      noValidate
+    >
       <Input label="Nome completo" autoComplete="name" error={errors.name?.message} {...register('name')} />
       <Input label="Celular (WhatsApp)" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 99999-9999" error={errors.phone?.message} {...register('phone')} />
       <Input label="E-mail (opcional)" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />

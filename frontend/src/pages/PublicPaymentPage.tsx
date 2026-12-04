@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, CreditCard, QrCode } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CheckCircle2, CreditCard, MessageCircle, QrCode } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Spinner } from '@/components/ui/Spinner';
+import { loadBookingNotice, markNoticeSent } from '@/features/booking/notice';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import type { PublicPayment } from '@/types';
@@ -29,6 +30,15 @@ export function PublicPaymentPage() {
   });
 
   const payment = query.data;
+  // Veio do agendamento online: depois de pagar, leva ao WhatsApp do profissional para avisar.
+  const [notice] = useState(() => loadBookingNotice(token));
+  const paid = payment?.status === 'PAID';
+  useEffect(() => {
+    if (!paid || !notice || !markNoticeSent(token)) return;
+    const timer = window.setTimeout(() => window.location.assign(notice.paid), 2500);
+    return () => window.clearTimeout(timer);
+  }, [paid, notice, token]);
+
   if (query.isLoading) {
     return (
       <Shell>
@@ -59,6 +69,7 @@ export function PublicPaymentPage() {
           <p className="mt-2 text-slate-600">
             Obrigado, {payment.patientFirstName}! Seu atendimento de {when} com {payment.professionalName} está pago.
           </p>
+          {notice && <WhatsAppNotice href={notice.paid} label={`Avisar ${notice.professionalName} pelo WhatsApp`} />}
         </div>
       </Shell>
     );
@@ -104,11 +115,24 @@ export function PublicPaymentPage() {
       {checkout.isError && (
         <p className="mt-3 text-sm text-rose-600">{checkout.error instanceof ApiError ? checkout.error.message : 'Não foi possível abrir o pagamento. Tente de novo.'}</p>
       )}
+      {notice && (
+        <a href={notice.later} className="mt-4 flex items-center justify-center gap-2 text-sm font-medium text-emerald-700 hover:underline">
+          <MessageCircle className="size-4" /> Prefiro pagar depois: só avisar {notice.professionalName} pelo WhatsApp
+        </a>
+      )}
       <p className="mt-6 text-xs text-slate-500">
         O pagamento é feito no ambiente seguro do Mercado Pago. A clínica não vê os dados do seu cartão.
         {payment.passFees && !sameAmount && ' Os valores incluem a taxa de cada forma de pagamento.'}
       </p>
     </Shell>
+  );
+}
+
+function WhatsAppNotice({ href, label }: { href: string; label: string }) {
+  return (
+    <a href={href} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700">
+      <MessageCircle className="size-4" /> {label}
+    </a>
   );
 }
 
