@@ -24,6 +24,13 @@ export class UpdateClinicDto {
   @IsOptional()
   @IsBoolean()
   remindersEnabled?: boolean;
+
+  // Quais mensagens automáticas do WhatsApp a clínica manda.
+  @IsOptional() @IsBoolean() waBooked?: boolean;
+  @IsOptional() @IsBoolean() waReminder24h?: boolean;
+  @IsOptional() @IsBoolean() waReminder2h?: boolean;
+  @IsOptional() @IsBoolean() waCanceled?: boolean;
+  @IsOptional() @IsBoolean() waBirthday?: boolean;
 }
 
 /** Valores e WhatsApp de um profissional no agendamento online. Valor vazio: a duração não é oferecida. */

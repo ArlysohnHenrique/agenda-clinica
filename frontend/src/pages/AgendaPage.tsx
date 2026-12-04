@@ -12,7 +12,7 @@ import { AppointmentFormModal, type AppointmentModalState } from '@/features/age
 import { combineAvailability, unavailableRanges, type MinuteRange } from '@/features/agenda/availability';
 import { layoutDay } from '@/features/agenda/layout';
 import { api } from '@/lib/api';
-import { STATUS_LABEL } from '@/lib/format';
+import { PATIENT_REPLY_LABEL, STATUS_LABEL } from '@/lib/format';
 import { queryKeys, useAppointments, useTeam } from '@/lib/queries';
 import type { Appointment, AvailabilityItem } from '@/types';
 
@@ -252,9 +252,24 @@ function DayColumn({ day, appointments, offHours, onEmptyClick, onAppointmentCli
               borderLeftColor: appointment.professional.color,
               backgroundColor: `${appointment.professional.color}1a`,
             }}
-            title={`${appointment.patient.name} · ${STATUS_LABEL[appointment.status]}${appointment.financialEntries?.length ? ' · Pago' : ''}`}
+            title={`${appointment.patient.name} · ${STATUS_LABEL[appointment.status]}${appointment.financialEntries?.length ? ' · Pago' : ''}${
+              appointment.patientReply ? ` · ${PATIENT_REPLY_LABEL[appointment.patientReply]}` : ''
+            }`}
           >
-            <p className="truncate font-semibold text-slate-800">{appointment.patient.name}</p>
+            <p className="truncate font-semibold text-slate-800">
+              {/* Pediu para remarcar pelo WhatsApp: a clínica precisa combinar o novo horário. */}
+              {appointment.patientReply === 'RESCHEDULE' && !muted && (
+                <span className="mr-1 rounded bg-amber-200 px-1 text-[10px] font-bold text-amber-900" aria-label="Pediu para remarcar">
+                  ↻
+                </span>
+              )}
+              {appointment.patientReply === 'CONFIRMED' && !muted && (
+                <span className="mr-1 text-emerald-700" aria-label="Confirmou pelo WhatsApp">
+                  ✓
+                </span>
+              )}
+              {appointment.patient.name}
+            </p>
             <p className="truncate text-slate-600">
               {format(start, 'HH:mm')} – {format(end, 'HH:mm')}
             </p>

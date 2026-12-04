@@ -91,6 +91,25 @@ export class PlatformController {
     return this.platform.updateSettings(actor(req), dto.values);
   }
 
+  @Get('whatsapp')
+  whatsapp() {
+    return this.platform.whatsapp();
+  }
+
+  @Post('whatsapp/connect')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  connectWhatsapp(@Req() req: PlatformRequest) {
+    return this.platform.connectWhatsapp(actor(req));
+  }
+
+  @Post('whatsapp/disconnect')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  disconnectWhatsapp(@Req() req: PlatformRequest) {
+    return this.platform.disconnectWhatsapp(actor(req));
+  }
+
   @Get('governance')
   governance() {
     return this.platform.governance();

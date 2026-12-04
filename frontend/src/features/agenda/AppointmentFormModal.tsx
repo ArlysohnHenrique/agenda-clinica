@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api';
-import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, STATUS_LABEL, whatsappLink } from '@/lib/format';
+import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, PATIENT_REPLY_LABEL, STATUS_LABEL, whatsappLink } from '@/lib/format';
 import { queryKeys, useAvailability, useTeam } from '@/lib/queries';
 import type { Appointment, AppointmentStatus, PaymentMethod } from '@/types';
 import { isMobile, PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
@@ -521,6 +521,16 @@ function AppointmentShortcuts({ appointment, onNavigate }: { appointment: Appoin
         </a>
       )}
       {appointment.reminderSentAt && <span className="self-center text-xs text-slate-500">Lembrete automático enviado</span>}
+      {appointment.patientReply && (
+        <span
+          className={`self-center rounded-full px-2 py-0.5 text-xs font-medium ${
+            appointment.patientReply === 'RESCHEDULE' ? 'bg-amber-100 text-amber-800' : appointment.patientReply === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+          }`}
+        >
+          {PATIENT_REPLY_LABEL[appointment.patientReply]}
+          {appointment.patientRepliedAt && ` em ${format(new Date(appointment.patientRepliedAt), "dd/MM 'às' HH:mm")}`}
+        </span>
+      )}
       {appointment.source === 'ONLINE' && <span className="self-center text-xs text-slate-500">Marcado pela internet</span>}
       {appointment.priceCents ? (
         <div className="w-full border-t border-slate-200 pt-3">

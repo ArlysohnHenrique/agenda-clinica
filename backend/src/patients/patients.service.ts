@@ -16,6 +16,7 @@ const patientSelect = {
   notes: true,
   consentAt: true,
   whatsappOptIn: true,
+  waPrefs: true,
   anonymizedAt: true,
   archivedAt: true,
   createdAt: true,
@@ -24,7 +25,11 @@ const patientSelect = {
 export type PatientView = Prisma.PatientGetPayload<{ select: typeof patientSelect }>;
 
 /** Dados do DTO já no formato do banco (data de nascimento como Date). */
-type PatientData = Omit<UpdatePatientDto, 'birthDate' | 'consent'> & { birthDate?: Date | null; consentAt?: Date | null };
+type PatientData = Omit<UpdatePatientDto, 'birthDate' | 'consent' | 'waPrefs'> & {
+  birthDate?: Date | null;
+  consentAt?: Date | null;
+  waPrefs?: Prisma.InputJsonValue | typeof Prisma.DbNull;
+};
 
 export interface Paginated<T> {
   items: T[];
@@ -127,9 +132,12 @@ export class PatientsService {
   }
 
   private toData(dto: UpdatePatientDto): PatientData {
-    const { birthDate, consent, ...rest } = dto;
+    const { birthDate, consent, waPrefs, ...rest } = dto;
+    // Só as escolhas feitas (true/false) são guardadas; nenhuma = segue a clínica.
+    const prefs = waPrefs ? Object.fromEntries(Object.entries(waPrefs).filter(([, v]) => typeof v === 'boolean')) : null;
     return {
       ...rest,
+      ...(waPrefs !== undefined && { waPrefs: prefs && Object.keys(prefs).length ? prefs : Prisma.DbNull }),
       ...(birthDate !== undefined && { birthDate: birthDate ? new Date(birthDate) : null }),
       ...(consent !== undefined && { consentAt: consent ? new Date() : null }),
     };

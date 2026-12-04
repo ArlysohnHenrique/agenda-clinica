@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppointmentSource, AppointmentStatus, Role } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { WaOutboxService } from '../whatsapp/wa-outbox.service';
 import { assertNoOverlap, FREE_SLOT_STATUSES, serializable, Tx } from '../common/scheduling';
 import { addDaysYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { PaymentsService } from '../payments/payments.service';
@@ -64,6 +65,7 @@ export class BookingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly whatsapp: WaOutboxService,
     private readonly payments: PaymentsService,
     private readonly limits: LimitsService,
   ) {}
@@ -132,6 +134,8 @@ export class BookingService {
       await this.audit.log({ clinicId: clinic.id, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: created.id, ip });
       return created;
     });
+
+    await this.whatsapp.onBooked(appointment.id);
 
     // A cobrança fica fora da transação: se falhar, o horário continua marcado (e "A receber").
     let paymentToken: string | null = null;

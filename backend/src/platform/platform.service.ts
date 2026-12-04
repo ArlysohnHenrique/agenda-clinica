@@ -12,6 +12,8 @@ import { effectivePlan } from '../billing/plans';
 import { ClinicsQuery, UpdatePlanDto, UpdatePricingDto } from './platform.dto';
 import { PLATFORM_UNLOCK_MS } from './platform.guard';
 import { generateTotpSecret, totpUri, verifyTotp } from './totp';
+import { WaConnectionService } from '../whatsapp/wa-connection.service';
+import { WaOutboxService } from '../whatsapp/wa-outbox.service';
 
 const DAY_MS = 86_400_000;
 const PLANS: Plan[] = ['FREE', 'PROFESSIONAL', 'CLINIC'];
@@ -36,6 +38,8 @@ export class PlatformService {
     private readonly settings: SettingsService,
     private readonly config: ConfigService<Env, true>,
     private readonly billing: BillingService,
+    private readonly waConnection: WaConnectionService,
+    private readonly waOutbox: WaOutboxService,
   ) {
     const recordsKey = Buffer.from(config.get('RECORDS_ENCRYPTION_KEY', { infer: true }), 'base64');
     this.totpKey = Buffer.from(hkdfSync('sha256', recordsKey, Buffer.alloc(0), 'platform-totp', 32));
@@ -553,6 +557,28 @@ export class PlatformService {
       .join('; ');
     await this.log(actor, 'CHANGE_PRICING', undefined, detail || 'sem mudanças');
     return { ...after, options: this.billing.options(after) };
+  }
+
+  // ---------------------------------------------------------------- WhatsApp embutido
+
+  async whatsapp() {
+    return { provider: this.settings.get('WHATSAPP_PROVIDER', { infer: true }), ...this.waConnection.status(), ...(await this.waOutbox.stats()) };
+  }
+
+  /** Liga o envio pelo WhatsApp próprio e começa a conexão (o QR Code aparece em seguida no status). */
+  async connectWhatsapp(actor: Actor) {
+    if (this.settings.get('WHATSAPP_PROVIDER', { infer: true }) !== 'baileys') {
+      await this.settings.update({ WHATSAPP_PROVIDER: 'baileys' }, actor.user.id);
+    }
+    await this.waConnection.start();
+    await this.log(actor, 'WHATSAPP_CONNECT');
+    return this.whatsapp();
+  }
+
+  async disconnectWhatsapp(actor: Actor) {
+    await this.waConnection.logout();
+    await this.log(actor, 'WHATSAPP_DISCONNECT');
+    return this.whatsapp();
   }
 
   private async log(actor: Actor, action: string, target?: string, detail?: string): Promise<void> {

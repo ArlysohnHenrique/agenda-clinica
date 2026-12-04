@@ -29,7 +29,7 @@ export const envSchema = z.object({
   RECORDS_ENCRYPTION_KEY: base64Key32,
 
   // Lembretes por WhatsApp (API oficial da Meta). "none" desliga o envio automático.
-  WHATSAPP_PROVIDER: z.enum(['none', 'meta']).default('none'),
+  WHATSAPP_PROVIDER: z.enum(['none', 'meta', 'baileys']).default('none'),
   WHATSAPP_API_VERSION: optionalString,
   WHATSAPP_PHONE_NUMBER_ID: optionalString,
   WHATSAPP_ACCESS_TOKEN: optionalString,

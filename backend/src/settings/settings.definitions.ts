@@ -38,7 +38,7 @@ export const EDITABLE_SETTINGS: SettingDefinition[] = [
   { key: 'EMAIL_FROM', group: 'email', label: 'E-mail remetente', help: 'Precisa ser um remetente confirmado na Brevo.' },
   { key: 'EMAIL_FROM_NAME', group: 'email', label: 'Nome do remetente' },
 
-  { key: 'WHATSAPP_PROVIDER', group: 'whatsapp', label: 'Lembretes automáticos', options: ['none', 'meta'] },
+  { key: 'WHATSAPP_PROVIDER', group: 'whatsapp', label: 'Lembretes automáticos', options: ['none', 'meta', 'baileys'], help: 'baileys: WhatsApp próprio conectado pelo QR Code (aba WhatsApp).' },
   { key: 'WHATSAPP_API_VERSION', group: 'whatsapp', label: 'Versão da API', help: 'Ex.: v21.0' },
   { key: 'WHATSAPP_PHONE_NUMBER_ID', group: 'whatsapp', label: 'Phone number ID' },
   { key: 'WHATSAPP_ACCESS_TOKEN', group: 'whatsapp', label: 'Access Token', secret: true },

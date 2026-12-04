@@ -38,6 +38,7 @@ export interface Patient {
   notes: string | null;
   consentAt: string | null;
   whatsappOptIn: boolean;
+  waPrefs: WaPrefs | null;
   anonymizedAt: string | null;
   archivedAt: string | null;
   createdAt: string;
@@ -68,6 +69,9 @@ export interface Appointment {
   paymentMethod: PaymentMethod | null;
   notes: string | null;
   reminderSentAt: string | null;
+  /** Resposta do paciente ao lembrete do WhatsApp. */
+  patientReply: 'CONFIRMED' | 'CANCELED' | 'RESCHEDULE' | null;
+  patientRepliedAt: string | null;
   patient: { id: string; name: string; phone: string | null };
   professional: { id: string; name: string; color: string };
   /** Recebimento ativo ligado ao atendimento: com algum item, está pago. */
@@ -137,7 +141,18 @@ export interface ClinicSettings {
   onlineBookingEnabled: boolean;
   remindersEnabled: boolean;
   whatsappConfigured: boolean;
+  /** baileys: WhatsApp próprio da plataforma (várias mensagens e respostas 1/2/3); meta: só um lembrete. */
+  whatsappMode: 'none' | 'meta' | 'baileys';
+  waBooked: boolean;
+  waReminder24h: boolean;
+  waReminder2h: boolean;
+  waCanceled: boolean;
+  waBirthday: boolean;
 }
+
+export type WaPrefKey = 'booked' | 'reminder24h' | 'reminder2h' | 'canceled' | 'birthday';
+/** Exceções do paciente às mensagens da clínica (sem a chave = segue a clínica). */
+export type WaPrefs = Partial<Record<WaPrefKey, boolean>>;
 
 export interface AvailabilityItem {
   weekday: number;

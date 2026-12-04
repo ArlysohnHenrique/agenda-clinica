@@ -11,18 +11,20 @@ import { EntriesTable } from '@/features/finance/EntriesTable';
 import { EntryFormModal } from '@/features/finance/EntryFormModal';
 import { PatientFormModal } from '@/features/patients/PatientFormModal';
 import { PrivacyPanel } from '@/features/patients/PrivacyPanel';
+import { PatientMessagesPanel } from '@/features/whatsapp/PatientMessagesPanel';
 import { RecordsPanel } from '@/features/records/RecordsPanel';
 import { formatCpf, formatDateOnly, formatMoney, formatPhone, STATUS_LABEL, STATUS_STYLE, whatsappLink } from '@/lib/format';
 import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { useEntries, usePatient, usePatientAppointments } from '@/lib/queries';
 import type { Role } from '@/types';
 
-type Tab = 'atendimentos' | 'prontuario' | 'financeiro' | 'privacidade';
+type Tab = 'atendimentos' | 'prontuario' | 'financeiro' | 'mensagens' | 'privacidade';
 
 const TABS: { id: Tab; label: string; roles: Role[] }[] = [
   { id: 'atendimentos', label: 'Atendimentos', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
   { id: 'prontuario', label: 'Prontuário', roles: ['ADMIN', 'PROFESSIONAL'] },
   { id: 'financeiro', label: 'Financeiro', roles: ['ADMIN', 'RECEPTIONIST'] },
+  { id: 'mensagens', label: 'Mensagens', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
   { id: 'privacidade', label: 'Privacidade', roles: ['ADMIN'] },
 ];
 
@@ -120,6 +122,7 @@ export function PatientDetailPage() {
         {tab === 'atendimentos' && <AppointmentsTab patientId={patient.id} />}
         {tab === 'prontuario' && <RecordsPanel patientId={patient.id} />}
         {tab === 'financeiro' && <FinanceTab patient={{ id: patient.id, name: patient.name }} />}
+        {tab === 'mensagens' && <PatientMessagesPanel patient={patient} />}
         {tab === 'privacidade' && <PrivacyPanel patient={patient} />}
       </Card>
 

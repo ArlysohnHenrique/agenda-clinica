@@ -6,6 +6,7 @@ import { AuthUser } from '../common/auth-user';
 import { assertNoOverlap, FREE_SLOT_STATUSES, hasOverlap, serializable, Tx } from '../common/scheduling';
 import { addDaysYmd, addMonthsYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { AppointmentSnapshot, GoogleService } from '../google/google.service';
+import { WaOutboxService } from '../whatsapp/wa-outbox.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppointmentsSummaryQuery, CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, RepeatFrequency, UpdateAppointmentDto } from './appointments.dto';
 
@@ -63,6 +64,8 @@ const appointmentSelect = {
   paymentMethod: true,
   notes: true,
   reminderSentAt: true,
+  patientReply: true,
+  patientRepliedAt: true,
   patient: { select: { id: true, name: true, phone: true } },
   professional: { select: { id: true, name: true, color: true } },
   // Recebimento ativo ligado ao atendimento: se existir, está "Pago"; senão, "A receber".
@@ -78,6 +81,7 @@ export class AppointmentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly google: GoogleService,
+    private readonly whatsapp: WaOutboxService,
   ) {}
 
   list(actor: AuthUser, query: ListAppointmentsQuery): Promise<AppointmentView[]> {
@@ -177,6 +181,7 @@ export class AppointmentsService {
     });
 
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE', entity: 'Appointment', entityId: appointment.id });
+    await this.whatsapp.onBooked(appointment.id);
     return appointment;
   }
 
@@ -230,6 +235,7 @@ export class AppointmentsService {
     });
 
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_SERIES', entity: 'Appointment', entityId: result.created[0].id });
+    await this.whatsapp.onBooked(result.created[0].id);
     return result;
   }
 
@@ -247,6 +253,8 @@ export class AppointmentsService {
     // Salas do Meet desses atendimentos são apagadas (sem bloquear o cancelamento).
     for (const snapshot of affected.filter((a) => a.googleEventId)) await this.google.syncAfterUpdate(snapshot);
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CANCEL_SERIES', entity: 'Appointment', entityId: id });
+    const first = affected.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0];
+    if (first) await this.whatsapp.onCanceled(first.id, affected.length > 1);
     return { canceled: count };
   }
 
@@ -285,13 +293,30 @@ export class AppointmentsService {
           priceCents: dto.priceCents,
           paymentMethod: dto.paymentMethod,
           // Se mudou o horário: é uma remarcação, e o lembrete precisa ser enviado de novo.
-          ...(startsAt.getTime() !== current.startsAt.getTime() && { reminderSentAt: null, reminderError: null, rescheduledAt: new Date() }),
+          // A resposta do paciente pelo WhatsApp valia para o horário antigo.
+          ...(startsAt.getTime() !== current.startsAt.getTime() && {
+            reminderSentAt: null,
+            reminderError: null,
+            rescheduledAt: new Date(),
+            patientReply: null,
+            patientRepliedAt: null,
+          }),
         },
         select: appointmentSelect,
       });
     });
 
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'Appointment', entityId: id });
+
+    // Aviso ao paciente pelo WhatsApp: cancelou (estava marcado) ou mudou o horário.
+    const previous = before as AppointmentSnapshot | null;
+    if (previous) {
+      const wasOpen = OPEN_STATUSES.includes(previous.status);
+      if (wasOpen && appointment.status === AppointmentStatus.CANCELED) await this.whatsapp.onCanceled(id);
+      else if (OPEN_STATUSES.includes(appointment.status) && appointment.startsAt.getTime() !== previous.startsAt.getTime()) {
+        await this.whatsapp.onRescheduled(id);
+      }
+    }
 
     // Sala do Meet: acompanha remarcação, cancelamento e troca de profissional (sem bloquear a alteração).
     // (a variável é preenchida dentro da transação; o TypeScript não acompanha isso, daí a conversão)

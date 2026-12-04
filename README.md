@@ -36,7 +36,7 @@ projeto/
 | **Pagamento online** | Botão **Cobrar pelo WhatsApp** no atendimento: o paciente paga por **PIX ou cartão** (Mercado Pago), a receita e a taxa entram sozinhas no financeiro e o atendimento passa de *A receber* para *Pago*; repasse opcional da taxa ao paciente |
 | **Agendamento online** | Página pública `/agendar/<endereço>` em que o paciente escolhe profissional, dia e horário livre, com consentimento LGPD e proteção contra robôs |
 | **Horários** | Grade semanal de atendimento por profissional (base do agendamento online) |
-| **WhatsApp** | Botão com mensagem pronta (gratuito, envio manual) e **lembretes automáticos** pela API oficial da Meta (opcional, pago por mensagem) |
+| **WhatsApp** | Botão com mensagem pronta (envio manual) e **mensagens automáticas** pelo WhatsApp próprio do sistema (QR Code, sem custo por mensagem): confirmação do agendamento, lembretes 24h e 2h antes, aviso de cancelamento ou mudança de horário e parabéns no aniversário. O paciente responde **1** (confirma), **2** (cancela) ou **3** (pede para remarcar) e a agenda muda sozinha. Alternativa: API oficial da Meta (um lembrete, pago por mensagem) |
 | **Google Agenda** | Link de calendário por profissional para assinar no Google Agenda, Outlook ou iPhone |
 | **LGPD** | Consentimento registrado com data, autorização de WhatsApp, exportação dos dados do paciente, anonimização e retenção automática de registros técnicos |
 | **Qualidade** | 53 testes unitários, teste de ponta a ponta das regras de segurança e CI no GitHub Actions |
@@ -167,7 +167,27 @@ Regras atuais: antecedência mínima de 2 horas e até 60 dias à frente (consta
 
 Sem configuração nenhuma, cada agendamento tem o botão **Enviar lembrete no WhatsApp**, que abre o WhatsApp com a mensagem pronta (envio manual e gratuito).
 
-Para o envio automático, é preciso uma conta na **API oficial do WhatsApp (Cloud API da Meta)**, que cobra por mensagem:
+#### WhatsApp próprio do sistema (recomendado, sem custo por mensagem)
+
+A API conecta um número de WhatsApp comum, como o WhatsApp Web (biblioteca Baileys, embutida; sem serviço extra). A sessão fica criptografada no banco, então a conexão continua depois de cada publicação.
+
+1. Separe um **chip só para o sistema** e use o número normalmente por alguns dias antes de ligar os envios.
+2. No **Painel da plataforma → WhatsApp**, clique em **Conectar WhatsApp** e leia o QR Code no celular (*Aparelhos conectados → Conectar um aparelho*).
+3. Cada clínica liga em **Configurações da clínica → Lembretes por WhatsApp** e escolhe quais mensagens saem. Na ficha do paciente, aba **Mensagens**, dá para abrir exceções (a escolha do paciente vale mais que a da clínica).
+
+Como funciona:
+- **Confirmação do agendamento** logo depois de marcar (equipe ou site); numa repetição, uma mensagem só.
+- **Lembrete 24h antes** com as opções 1/2/3 (só se ainda não confirmou) e **lembrete 2h antes**, com o link do Meet na sessão online. Remarcou: os lembretes do novo horário saem de novo.
+- **Respostas:** 1 confirma, 2 cancela (a sala do Meet é apagada) e 3 marca "Pediu para remarcar" (↻ na agenda); o paciente recebe a confirmação. Qualquer outro texto recebe, no máximo uma vez por dia, o aviso de que a conversa é automática e o WhatsApp do profissional.
+- **Aniversário** a partir das 9h no fuso da clínica (desligado por padrão).
+- Fila no banco (`WhatsAppMessage`): tudo é conferido de novo na hora do envio; envios com intervalo de 6 a 15 s, "digitando…" antes e textos variados. Avisos presos com o WhatsApp desconectado expiram em 12 h. Histórico guardado por 90 dias.
+- Só nos planos pagos, só para pacientes que autorizaram e com a clínica com os lembretes ligados.
+- Rode **uma instância só** da API com o WhatsApp ligado (duas disputariam a mesma sessão).
+- Risco: conexões não oficiais podem ter o número bloqueado pelo WhatsApp. Tenha um chip reserva; trocar é só conectar outro número pelo QR Code.
+
+#### API oficial da Meta (alternativa, paga por mensagem)
+
+Envia um lembrete só, por modelo aprovado:
 
 1. Crie o app e o número no painel da Meta for Developers e gere um token de acesso permanente.
 2. Crie um **modelo de mensagem** e aguarde a aprovação. O corpo deve ter 4 variáveis, nesta ordem: `{{1}}` primeiro nome, `{{2}}` data, `{{3}}` hora e `{{4}}` nome da clínica. Exemplo: *"Olá, {{1}}! Lembramos do seu atendimento em {{2}} às {{3}} na {{4}}."*

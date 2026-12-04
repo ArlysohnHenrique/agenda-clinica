@@ -60,6 +60,12 @@ model Clinic {
   slug                  String?       @unique @db.VarChar(60)
   onlineBookingEnabled  Boolean       @default(false)
   remindersEnabled      Boolean       @default(false)
+  // Quais mensagens do WhatsApp a clínica manda (valem só com os lembretes ligados).
+  waBooked              Boolean       @default(true)
+  waReminder24h         Boolean       @default(true)
+  waReminder2h          Boolean       @default(true)
+  waCanceled            Boolean       @default(true)
+  waBirthday            Boolean       @default(false)
   // Pagamentos online (Mercado Pago). Token e segredo criptografados (AES-256-GCM).
   mpAccessTokenEnc      String?
   mpWebhookSecretEnc    String?
@@ -96,6 +102,7 @@ model Clinic {
   financialEntries    FinancialEntry[]
   payments            Payment[]
   subscriptionCharges SubscriptionCharge[]
+  whatsappMessages    WhatsAppMessage[]
 }
 
 model User {
@@ -215,6 +222,8 @@ model Patient {
   // LGPD: consentimento para tratamento de dados e para receber mensagens
   consentAt     DateTime?
   whatsappOptIn Boolean   @default(false)
+  // Exceções por paciente às mensagens da clínica: { booked, reminder24h, reminder2h, canceled, birthday } (true/false).
+  waPrefs       Json?
   anonymizedAt  DateTime?
   archivedAt    DateTime?
   createdAt     DateTime  @default(now())
@@ -224,6 +233,7 @@ model Patient {
   appointments     Appointment[]
   clinicalRecords  ClinicalRecord[]
   financialEntries FinancialEntry[]
+  whatsappMessages WhatsAppMessage[]
 
   @@unique([clinicId, cpf])
   @@index([clinicId, name])
@@ -255,6 +265,9 @@ model Appointment {
   reminderError  String?           @db.VarChar(255)
   // Última vez que o horário foi mudado (remarcação). Contado na tela Início.
   rescheduledAt  DateTime?
+  // Resposta do paciente ao lembrete do WhatsApp (1 confirma, 2 cancela, 3 pede para remarcar)
+  patientReply     PatientReply?
+  patientRepliedAt DateTime?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -264,6 +277,7 @@ model Appointment {
   clinicalRecords  ClinicalRecord[]
   financialEntries FinancialEntry[]
   payments         Payment[]
+  whatsappMessages WhatsAppMessage[]
 
   @@index([clinicId, startsAt])
   @@index([professionalId, startsAt])
@@ -465,4 +479,63 @@ model SubscriptionCharge {
 
   @@index([clinicId, createdAt])
   @@index([status, paidAt])
+}
+
+// ---------- WhatsApp embutido (conexão própria, sem a API da Meta) ----------
+
+enum PatientReply {
+  CONFIRMED
+  CANCELED
+  RESCHEDULE
+}
+
+enum WaKind {
+  BOOKED
+  REMINDER_24H
+  REMINDER_2H
+  CANCELED
+  RESCHEDULED
+  BIRTHDAY
+}
+
+enum WaStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+// Sessão do WhatsApp conectado (chaves de criptografia do próprio WhatsApp), guardada criptografada.
+// Fica no banco porque a hospedagem não tem disco permanente: assim a conexão sobrevive a cada publicação.
+model WhatsAppAuth {
+  key       String   @id @db.VarChar(255)
+  valueEnc  String
+  updatedAt DateTime @updatedAt
+}
+
+// Fila e histórico das mensagens. O texto é montado na hora do envio (com os dados atualizados).
+// dedupeKey impede mandar a mesma mensagem duas vezes (ex.: "REMINDER_24H:<atendimento>").
+model WhatsAppMessage {
+  id            String    @id @default(uuid()) @db.Uuid
+  clinicId      String    @db.Uuid
+  patientId     String    @db.Uuid
+  appointmentId String?   @db.Uuid
+  kind          WaKind
+  dedupeKey     String    @unique @db.VarChar(120)
+  status        WaStatus  @default(PENDING)
+  // Endereço do WhatsApp do paciente usado no envio: serve para achar a mensagem quando ele responde.
+  jid           String?   @db.VarChar(80)
+  asksReply     Boolean   @default(false)
+  error         String?   @db.VarChar(255)
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([jid, sentAt])
+  @@index([clinicId, createdAt])
+  @@index([appointmentId])
 }

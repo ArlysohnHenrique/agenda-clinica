@@ -8,6 +8,7 @@ import { Badge, Card, PageHeader } from '@/components/ui/misc';
 import { AvailabilityEditor } from '@/features/availability/AvailabilityEditor';
 import { BookingOptionsEditor } from '@/features/booking/BookingOptionsEditor';
 import { PaymentSettingsCard } from '@/features/payments/PaymentSettingsCard';
+import { WhatsAppMessagesSettings } from '@/features/whatsapp/WhatsAppMessagesSettings';
 import { api, ApiError } from '@/lib/api';
 import { queryKeys, useClinic, useTeam } from '@/lib/queries';
 import type { ClinicSettings } from '@/types';
@@ -32,7 +33,11 @@ export function ClinicSettingsPage() {
   }, [professionals, professionalId]);
 
   const save = useMutation({
-    mutationFn: (patch: Partial<Pick<ClinicSettings, 'name' | 'slug' | 'onlineBookingEnabled' | 'remindersEnabled'>>) =>
+    mutationFn: (
+      patch: Partial<
+        Pick<ClinicSettings, 'name' | 'slug' | 'onlineBookingEnabled' | 'remindersEnabled' | 'waBooked' | 'waReminder24h' | 'waReminder2h' | 'waCanceled' | 'waBirthday'>
+      >,
+    ) =>
       api.patch<ClinicSettings>('/clinic', patch),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.clinic, data);
@@ -67,7 +72,9 @@ export function ClinicSettingsPage() {
           </Section>
 
           <Section title="Lembretes por WhatsApp" badge={clinic.remindersEnabled ? 'Ativo' : 'Desativado'} active={clinic.remindersEnabled}>
-            {clinic.whatsappConfigured ? (
+            {clinic.whatsappMode === 'baileys' ? (
+              <WhatsAppMessagesSettings clinic={clinic} onChange={(patch) => save.mutate(patch)} />
+            ) : clinic.whatsappConfigured ? (
               <>
                 <p className="mb-4 text-sm text-slate-500">
                   O sistema envia um lembrete automático antes de cada atendimento, apenas para pacientes que autorizaram receber mensagens.
@@ -80,7 +87,7 @@ export function ClinicSettingsPage() {
               </>
             ) : (
               <p className="text-sm text-slate-500">
-                O envio automático ainda não foi configurado no servidor (conta da API oficial do WhatsApp da Meta, com custo por mensagem). Enquanto isso, use o
+                O envio automático ainda não foi ligado pela administração do sistema. Enquanto isso, use o
                 botão <strong>Enviar lembrete no WhatsApp</strong> em cada agendamento: ele abre o WhatsApp com a mensagem pronta, sem custo.
               </p>
             )}

@@ -20,9 +20,18 @@ const clinicSelect = {
   slug: true,
   onlineBookingEnabled: true,
   remindersEnabled: true,
+  waBooked: true,
+  waReminder24h: true,
+  waReminder2h: true,
+  waCanceled: true,
+  waBirthday: true,
 } satisfies Prisma.ClinicSelect;
 
-export type ClinicView = Prisma.ClinicGetPayload<{ select: typeof clinicSelect }> & { whatsappConfigured: boolean };
+export type ClinicView = Prisma.ClinicGetPayload<{ select: typeof clinicSelect }> & {
+  whatsappConfigured: boolean;
+  /** WhatsApp próprio (QR Code): manda confirmação, lembretes 24h/2h, cancelamento e aniversário. Na Meta, só um lembrete. */
+  whatsappMode: 'none' | 'meta' | 'baileys';
+};
 
 /** Valores (30 min e 1 hora) e WhatsApp de cada profissional no agendamento online. */
 export interface BookingOptionsView {
@@ -57,7 +66,8 @@ export class ClinicService {
 
   async get(actor: AuthUser): Promise<ClinicView> {
     const clinic = await this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: clinicSelect });
-    return { ...clinic, whatsappConfigured: this.settings.get('WHATSAPP_PROVIDER', { infer: true }) !== 'none' };
+    const mode = this.settings.get('WHATSAPP_PROVIDER', { infer: true });
+    return { ...clinic, whatsappConfigured: mode !== 'none', whatsappMode: mode };
   }
 
   async update(actor: AuthUser, dto: UpdateClinicDto): Promise<ClinicView> {
@@ -84,6 +94,11 @@ export class ClinicService {
           slug: dto.slug,
           onlineBookingEnabled: dto.slug === null ? false : dto.onlineBookingEnabled,
           remindersEnabled: dto.remindersEnabled,
+          waBooked: dto.waBooked,
+          waReminder24h: dto.waReminder24h,
+          waReminder2h: dto.waReminder2h,
+          waCanceled: dto.waCanceled,
+          waBirthday: dto.waBirthday,
         },
       });
     } catch (error) {

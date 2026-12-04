@@ -10,6 +10,7 @@ import { Loading, OverviewTab } from '@/features/platform/OverviewTab';
 import { PlatformAccess } from '@/features/platform/PlatformAccess';
 import { PricingTab } from '@/features/platform/PricingTab';
 import { SettingsTab } from '@/features/platform/SettingsTab';
+import { WhatsAppTab } from '@/features/platform/WhatsAppTab';
 import { platformKeys, type PlatformStatus } from '@/features/platform/types';
 import { api, ApiError } from '@/lib/api';
 
@@ -17,6 +18,7 @@ const TABS = [
   { id: 'overview', label: 'Visão geral' },
   { id: 'clinics', label: 'Clínicas e planos' },
   { id: 'pricing', label: 'Preços' },
+  { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'settings', label: 'Configurações' },
   { id: 'governance', label: 'Governança' },
 ] as const;
@@ -96,6 +98,7 @@ export function PlatformPage() {
         {tab === 'overview' && <OverviewTab />}
         {tab === 'clinics' && <ClinicsTab />}
         {tab === 'pricing' && <PricingTab />}
+        {tab === 'whatsapp' && <WhatsAppTab />}
         {tab === 'settings' && <SettingsTab />}
         {tab === 'governance' && <GovernanceTab />}
       </main>

@@ -1,0 +1,240 @@
+/**
+ * WhatsApp embutido: o que entra na fila, o que sai, e as respostas 1/2/3 do paciente.
+ * A conexão de verdade é trocada por uma falsa (guarda as mensagens em vez de enviar).
+ */
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { zonedParts, zonedToUtc } from '../src/common/timezone';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { SettingsService } from '../src/settings/settings.service';
+import { WaConnectionService } from '../src/whatsapp/wa-connection.service';
+import { WaOutboxService } from '../src/whatsapp/wa-outbox.service';
+
+const H = { 'X-Requested-With': 'XMLHttpRequest' };
+const unique = Date.now().toString(36);
+const HOUR = 3_600_000;
+const TZ = 'America/Sao_Paulo';
+
+describe('WhatsApp embutido (e2e)', () => {
+  let app: NestExpressApplication;
+  let prisma: PrismaService;
+  let outbox: WaOutboxService;
+  let admin: ReturnType<typeof request.agent>;
+  let adminId: string;
+  let clinicId: string;
+  let patientId: string;
+  const sent: { jid: string; text: string }[] = [];
+  const lastText = () => sent[sent.length - 1]?.text ?? '';
+
+  const fakeConnection = {
+    isOpen: true,
+    setInboundHandler: () => undefined,
+    status: () => ({ state: 'open', qr: null, phone: '5511900000000', connectedAt: null, lastError: null }),
+    resolveJid: async (n: string) => `${n}@s.whatsapp.net`,
+    sendText: async (jid: string, text: string) => {
+      sent.push({ jid, text });
+    },
+    start: async () => undefined,
+    logout: async () => undefined,
+  };
+
+  const book = async (hoursAhead: number) => {
+    const startsAt = new Date(Date.now() + hoursAhead * HOUR);
+    const res = await admin
+      .post('/api/appointments')
+      .set(H)
+      .send({ patientId, professionalId: adminId, startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 50 * 60_000).toISOString() })
+      .expect(201);
+    return res.body.id as string;
+  };
+  const messages = (appointmentId: string) => prisma.whatsAppMessage.findMany({ where: { appointmentId }, orderBy: { createdAt: 'asc' } });
+  /** Marca o atendimento como criado há tempo (os lembretes não saem logo depois do aviso de agendamento). */
+  const age = (id: string) => prisma.appointment.update({ where: { id }, data: { createdAt: new Date(Date.now() - 10 * HOUR) } });
+
+  beforeAll(async () => {
+    const { AppModule } = await import('../src/app.module');
+    const { configureApp } = await import('../src/app.setup');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(WaConnectionService)
+      .useValue(fakeConnection)
+      .compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configureApp(app);
+    await app.init();
+    prisma = app.get(PrismaService);
+    outbox = app.get(WaOutboxService);
+    outbox.pause = async () => undefined;
+
+    // Envio pelo WhatsApp próprio ligado só neste teste.
+    const settings = app.get(SettingsService);
+    const original = settings.get.bind(settings);
+    jest.spyOn(settings, 'get').mockImplementation(((key: string) => (key === 'WHATSAPP_PROVIDER' ? 'baileys' : original(key as never))) as never);
+
+    admin = request.agent(app.getHttpServer());
+    const reg = await admin
+      .post('/api/auth/register')
+      .set(H)
+      .send({ clinicName: `Zap ${unique}`, name: 'Dra. Zap', email: `zap-${unique}@teste.local`, password: 'senhaDeTeste123' })
+      .expect(201);
+    adminId = reg.body.id;
+    clinicId = reg.body.clinic.id;
+    await admin.patch('/api/clinic').set(H).send({ remindersEnabled: true, waBirthday: true }).expect(200);
+
+    const today = zonedParts(new Date(), TZ).ymd;
+    const patient = await admin
+      .post('/api/patients')
+      .set(H)
+      .send({ name: 'Maria Teste', phone: '(32) 99958-2048', consent: true, whatsappOptIn: true, birthDate: `1990-${today.slice(5)}` })
+      .expect(201);
+    patientId = patient.body.id;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('agendou: avisa o paciente com dia e horário', async () => {
+    const id = await book(30);
+    expect(await outbox.drain()).toBe(1);
+    expect(lastText()).toContain('Maria!');
+    expect(lastText()).toContain('marcada');
+    expect((await messages(id))[0]).toMatchObject({ kind: 'BOOKED', status: 'SENT', jid: '5532999582048@s.whatsapp.net', asksReply: false });
+  });
+
+  it('lembrete de 24h pede confirmação; "1" confirma a sessão', async () => {
+    const id = await book(20);
+    await age(id);
+    await outbox.drain(); // aviso de agendamento
+    await outbox.scheduleReminders();
+    expect(await outbox.drain()).toBe(1);
+    expect(lastText()).toContain('*1* - Confirmar');
+
+    // Resposta vindo do número sem o nono dígito (comum em celulares antigos).
+    await outbox.handleInbound({ jids: ['553299582048@s.whatsapp.net'], text: '1' });
+    const appt = await prisma.appointment.findUniqueOrThrow({ where: { id } });
+    expect(appt).toMatchObject({ status: 'CONFIRMED', patientReply: 'CONFIRMED' });
+    expect(lastText()).toContain('confirmada');
+    expect(appt.reminderSentAt).not.toBeNull();
+
+    // O lembrete de 2h não pede resposta de novo.
+    await outbox.scheduleReminders(new Date(appt.startsAt.getTime() - 90 * 60_000));
+    await outbox.drain();
+    expect((await messages(id)).find((m) => m.kind === 'REMINDER_2H')).toBeDefined();
+  });
+
+  it('"2" cancela e "3" pede para remarcar', async () => {
+    const a = await book(22);
+    await age(a);
+    await outbox.drain();
+    await outbox.scheduleReminders();
+    await outbox.drain();
+    await outbox.handleInbound({ jids: ['5532999582048@s.whatsapp.net'], text: 'cancelar' });
+    expect(await prisma.appointment.findUniqueOrThrow({ where: { id: a } })).toMatchObject({ status: 'CANCELED', patientReply: 'CANCELED' });
+    expect(lastText()).toContain('cancelada');
+
+    const b = await book(23);
+    await age(b);
+    await outbox.drain();
+    await outbox.scheduleReminders();
+    await outbox.drain();
+    await outbox.handleInbound({ jids: ['5532999582048@s.whatsapp.net'], text: '3' });
+    expect(await prisma.appointment.findUniqueOrThrow({ where: { id: b } })).toMatchObject({ status: 'SCHEDULED', patientReply: 'RESCHEDULE' });
+    expect(lastText()).toContain('remarcar');
+  });
+
+  it('texto que não é opção recebe o aviso de conversa automática uma vez só', async () => {
+    const before = sent.length;
+    await outbox.handleInbound({ jids: ['5532999582048@s.whatsapp.net'], text: 'bom dia!' });
+    expect(lastText()).toContain('conversa é automática');
+    await outbox.handleInbound({ jids: ['5532999582048@s.whatsapp.net'], text: 'alô?' });
+    expect(sent.length).toBe(before + 1);
+    // Quem nunca recebeu mensagem nossa não recebe resposta.
+    await outbox.handleInbound({ jids: ['5511988887777@s.whatsapp.net'], text: '1' });
+    expect(sent.length).toBe(before + 1);
+  });
+
+  it('clínica cancelou ou remarcou: avisa o paciente', async () => {
+    const id = await book(40);
+    await outbox.drain();
+    await admin.patch(`/api/appointments/${id}`).set(H).send({ status: 'CANCELED' }).expect(200);
+    await outbox.drain();
+    expect(lastText()).toContain('foi cancelada');
+
+    const other = await book(50);
+    await outbox.drain();
+    const newStart = new Date(Date.now() + 60 * HOUR);
+    await admin
+      .patch(`/api/appointments/${other}`)
+      .set(H)
+      .send({ startsAt: newStart.toISOString(), endsAt: new Date(newStart.getTime() + 50 * 60_000).toISOString() })
+      .expect(200);
+    await outbox.drain();
+    expect(lastText()).toContain('mudou de horário');
+  });
+
+  it('desligado para o paciente ou no plano Gratuito: não manda', async () => {
+    await admin
+      .patch(`/api/patients/${patientId}`)
+      .set(H)
+      .send({ waPrefs: { booked: false } })
+      .expect(200);
+    const id = await book(70);
+    await outbox.drain();
+    expect((await messages(id))[0]).toMatchObject({ status: 'SKIPPED', error: 'Desligado para este paciente' });
+    await admin.patch(`/api/patients/${patientId}`).set(H).send({ waPrefs: null }).expect(200);
+
+    await prisma.clinic.update({ where: { id: clinicId }, data: { plan: 'FREE', planExpiresAt: null, trialEndsAt: null } });
+    const free = await book(80);
+    expect(await messages(free)).toHaveLength(0);
+    await prisma.clinic.update({ where: { id: clinicId }, data: { plan: 'PROFESSIONAL', planExpiresAt: new Date(Date.now() + 30 * 24 * HOUR) } });
+  });
+
+  it('a escolha do paciente vale mais que a da clínica', async () => {
+    await admin.patch('/api/clinic').set(H).send({ waReminder24h: false }).expect(200);
+    const id = await book(21);
+    await age(id);
+    await outbox.drain();
+    await outbox.scheduleReminders();
+    expect((await messages(id)).some((m) => m.kind === 'REMINDER_24H')).toBe(false);
+
+    await admin
+      .patch(`/api/patients/${patientId}`)
+      .set(H)
+      .send({ waPrefs: { reminder24h: true } })
+      .expect(200);
+    await outbox.scheduleReminders();
+    await outbox.drain();
+    expect((await messages(id)).find((m) => m.kind === 'REMINDER_24H')).toMatchObject({ status: 'SENT' });
+    await admin.patch(`/api/patients/${patientId}`).set(H).send({ waPrefs: null }).expect(200);
+    await admin.patch('/api/clinic').set(H).send({ waReminder24h: true, waBirthday: false }).expect(200);
+  });
+
+  it('aniversário: uma mensagem por ano, a partir das 9h da clínica', async () => {
+    const today = zonedParts(new Date(), TZ).ymd;
+    // A clínica desligou os parabéns: só sai para quem tem a exceção ligada.
+    await outbox.scheduleBirthdays(zonedToUtc(today, 12 * 60, TZ));
+    expect(await prisma.whatsAppMessage.count({ where: { patientId, kind: 'BIRTHDAY' } })).toBe(0);
+    await admin
+      .patch(`/api/patients/${patientId}`)
+      .set(H)
+      .send({ waPrefs: { birthday: true } })
+      .expect(200);
+    await outbox.scheduleBirthdays(zonedToUtc(today, 8 * 60, TZ));
+    expect(await prisma.whatsAppMessage.count({ where: { patientId, kind: 'BIRTHDAY' } })).toBe(0);
+
+    await outbox.scheduleBirthdays(zonedToUtc(today, 12 * 60, TZ));
+    await outbox.scheduleBirthdays(zonedToUtc(today, 13 * 60, TZ));
+    expect(await prisma.whatsAppMessage.count({ where: { patientId, kind: 'BIRTHDAY' } })).toBe(1);
+    await outbox.drain();
+    expect(lastText()).toContain('Maria');
+    expect(lastText()).toContain(`Zap ${unique}`);
+  });
+
+  it('painel da plataforma mostra o status e os números', async () => {
+    const stats = await outbox.stats();
+    expect(stats.sentToday).toBeGreaterThan(5);
+    expect(stats.pending).toBe(0);
+  });
+});

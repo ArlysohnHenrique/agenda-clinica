@@ -14,6 +14,13 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   NO_SHOW: 'Faltou',
 };
 
+/** Resposta do paciente ao lembrete automático do WhatsApp. */
+export const PATIENT_REPLY_LABEL = {
+  CONFIRMED: 'Confirmou pelo WhatsApp',
+  CANCELED: 'Cancelou pelo WhatsApp',
+  RESCHEDULE: 'Pediu para remarcar',
+} as const;
+
 export const STATUS_STYLE: Record<AppointmentStatus, string> = {
   SCHEDULED: 'bg-slate-100 text-slate-700',
   CONFIRMED: 'bg-sky-100 text-sky-700',

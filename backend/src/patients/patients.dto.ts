@@ -13,9 +13,19 @@ import {
   Min,
   Validate,
   ValidatorConstraint,
+  ValidateNested,
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { isValidCpf, NormalizeEmail, OnlyDigits, OptionalText, Trim } from '../common/validation';
+
+/** true = sempre manda, false = nunca manda; sem a chave = segue a clínica. */
+export class WaPrefsDto {
+  @IsOptional() @IsBoolean() booked?: boolean;
+  @IsOptional() @IsBoolean() reminder24h?: boolean;
+  @IsOptional() @IsBoolean() reminder2h?: boolean;
+  @IsOptional() @IsBoolean() canceled?: boolean;
+  @IsOptional() @IsBoolean() birthday?: boolean;
+}
 
 @ValidatorConstraint({ name: 'cpf' })
 export class CpfConstraint implements ValidatorConstraintInterface {
@@ -69,6 +79,12 @@ export class CreatePatientDto {
   @IsOptional()
   @IsBoolean()
   whatsappOptIn?: boolean;
+
+  /** Exceções às mensagens automáticas da clínica (ausente = segue o padrão da clínica). null volta tudo ao padrão. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => WaPrefsDto)
+  waPrefs?: WaPrefsDto | null;
 }
 
 export class UpdatePatientDto extends PartialType(CreatePatientDto) {}

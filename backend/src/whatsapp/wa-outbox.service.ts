@@ -1,0 +1,466 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { AppointmentStatus, Prisma, WaKind } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { addDaysYmd, zonedParts } from '../common/timezone';
+import { GoogleService } from '../google/google.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
+import { InboundMessage, sleep, WaConnectionService } from './wa-connection.service';
+import {
+  automatedNoticeText,
+  birthdayText,
+  bookedText,
+  canceledText,
+  describeWhen,
+  jidPhone,
+  MessageContext,
+  parseReply,
+  phoneKey,
+  reminder24hText,
+  reminder2hText,
+  replyAckText,
+  rescheduledText,
+  toInternationalBR,
+} from './wa-text';
+
+const HOUR = 3_600_000;
+const OPEN: AppointmentStatus[] = [AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED];
+/** Mensagens por rodada de envio (uma rodada por minuto, com intervalo entre cada envio). */
+const BATCH = 20;
+/** Avisos de agendamento/cancelamento que ficaram presos (WhatsApp desconectado) não saem atrasados. */
+const STALE_AFTER: Partial<Record<WaKind, number>> = { BOOKED: 12 * HOUR, CANCELED: 12 * HOUR, RESCHEDULED: 12 * HOUR, BIRTHDAY: 14 * HOUR };
+/** Aniversário: a mensagem sai a partir das 9h no fuso da clínica. */
+const BIRTHDAY_HOUR = 9;
+
+export type WaPrefKey = 'booked' | 'reminder24h' | 'reminder2h' | 'canceled' | 'birthday';
+export type WaPrefs = Partial<Record<WaPrefKey, boolean>>;
+
+const PREF_OF: Record<WaKind, WaPrefKey> = {
+  BOOKED: 'booked',
+  REMINDER_24H: 'reminder24h',
+  REMINDER_2H: 'reminder2h',
+  CANCELED: 'canceled',
+  RESCHEDULED: 'canceled',
+  BIRTHDAY: 'birthday',
+};
+const CLINIC_FLAG = { booked: 'waBooked', reminder24h: 'waReminder24h', reminder2h: 'waReminder2h', canceled: 'waCanceled', birthday: 'waBirthday' } as const;
+
+/** A escolha do paciente (true/false) vale mais que a da clínica. */
+const wants = (waPrefs: Prisma.JsonValue, key: WaPrefKey, clinicDefault: boolean) => (waPrefs as WaPrefs | null)?.[key] ?? clinicDefault;
+
+/** Clínica com lembretes ligados e plano pago válido (plano vencido vale como Gratuito). */
+const clinicCanSend = (now: Date): Prisma.ClinicWhereInput => ({
+  remindersEnabled: true,
+  plan: { not: 'FREE' },
+  OR: [{ planExpiresAt: null }, { planExpiresAt: { gt: now } }],
+});
+const patientCanReceive: Prisma.PatientWhereInput = { whatsappOptIn: true, phone: { not: null }, anonymizedAt: null, archivedAt: null };
+
+const messageInclude = {
+  patient: { select: { name: true, phone: true, whatsappOptIn: true, anonymizedAt: true, archivedAt: true, waPrefs: true } },
+  clinic: {
+    select: {
+      name: true,
+      timezone: true,
+      remindersEnabled: true,
+      plan: true,
+      planExpiresAt: true,
+      waBooked: true,
+      waReminder24h: true,
+      waReminder2h: true,
+      waCanceled: true,
+      waBirthday: true,
+    },
+  },
+  appointment: {
+    select: {
+      startsAt: true,
+      status: true,
+      videoCall: true,
+      meetingUrl: true,
+      seriesId: true,
+      patientReply: true,
+      professional: { select: { name: true, docName: true, whatsappPhone: true } },
+    },
+  },
+} satisfies Prisma.WhatsAppMessageInclude;
+type QueuedMessage = Prisma.WhatsAppMessageGetPayload<{ include: typeof messageInclude }>;
+
+/**
+ * Mensagens automáticas do WhatsApp (conexão própria): fila no banco, enviada aos poucos.
+ * Os pontos do sistema só "anotam" o que precisa sair (agendou, cancelou, remarcou); o texto é montado
+ * na hora do envio, com os dados daquele momento, e tudo é conferido de novo (paciente autorizou? a clínica
+ * ainda quer esse tipo de mensagem? a sessão continua marcada?).
+ */
+@Injectable()
+export class WaOutboxService implements OnModuleInit {
+  private readonly logger = new Logger('WhatsAppFila');
+  private draining = false;
+  /** Último aviso de "conversa automática" por número (no máximo um por dia). */
+  private readonly noticeSentAt = new Map<string, number>();
+  /** Espera entre um envio e outro; os testes trocam por zero. */
+  pause = () => sleep(6_000 + Math.random() * 9_000);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+    private readonly connection: WaConnectionService,
+    private readonly google: GoogleService,
+    private readonly audit: AuditService,
+  ) {}
+
+  onModuleInit(): void {
+    this.connection.setInboundHandler((message) => this.handleInbound(message));
+  }
+
+  get active(): boolean {
+    return this.settings.get('WHATSAPP_PROVIDER', { infer: true }) === 'baileys';
+  }
+
+  // ---------- Avisos dos pontos do sistema (nunca atrapalham a ação que os chamou) ----------
+
+  /** Atendimento(s) marcado(s): um aviso só, mesmo numa repetição. */
+  async onBooked(appointmentId: string): Promise<void> {
+    await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.BOOKED, dedupeKey: `BOOKED:${a.id}` }));
+  }
+
+  /** Cancelado pela clínica. wholeSeries: "esta e as próximas" (um aviso só). */
+  async onCanceled(appointmentId: string, wholeSeries = false): Promise<void> {
+    await this.enqueueFor([appointmentId], (a) => ({
+      kind: WaKind.CANCELED,
+      dedupeKey: `${wholeSeries ? 'CANCELED_SERIES' : 'CANCELED'}:${a.id}`,
+    }));
+  }
+
+  /** Horário mudou: avisa o novo horário (e os lembretes recomeçam, porque a chave deles inclui o horário). */
+  async onRescheduled(appointmentId: string): Promise<void> {
+    await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.RESCHEDULED, dedupeKey: `RESCHEDULED:${a.id}:${a.startsAt.getTime()}` }));
+  }
+
+  private async enqueueFor(ids: string[], build: (a: { id: string; startsAt: Date }) => { kind: WaKind; dedupeKey: string }): Promise<void> {
+    if (!this.active) return;
+    try {
+      const now = new Date();
+      const appointments = await this.prisma.appointment.findMany({
+        where: { id: { in: ids }, clinic: clinicCanSend(now), patient: patientCanReceive },
+        select: { id: true, clinicId: true, patientId: true, startsAt: true },
+      });
+      const rows = appointments
+        .filter((a) => a.startsAt > now)
+        .map((a) => ({ clinicId: a.clinicId, patientId: a.patientId, appointmentId: a.id, ...build(a) }));
+      if (rows.length) await this.prisma.whatsAppMessage.createMany({ data: rows, skipDuplicates: true });
+    } catch (error) {
+      this.logger.warn(`Falha ao anotar mensagem: ${(error as Error).message}`);
+    }
+  }
+
+  // ---------- Agendador: lembretes e aniversários ----------
+
+  /** Lembretes de 24h e 2h antes. A chave inclui o horário: remarcou, o lembrete do novo horário sai também. */
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async scheduleReminders(now = new Date()): Promise<void> {
+    if (!this.active) return;
+    try {
+      const appointments = await this.prisma.appointment.findMany({
+        where: {
+          status: { in: OPEN },
+          startsAt: { gt: new Date(now.getTime() + 15 * 60_000), lte: new Date(now.getTime() + 24 * HOUR) },
+          clinic: clinicCanSend(now),
+          patient: patientCanReceive,
+        },
+        select: {
+          id: true,
+          clinicId: true,
+          patientId: true,
+          startsAt: true,
+          createdAt: true,
+          rescheduledAt: true,
+          clinic: { select: { waReminder24h: true, waReminder2h: true } },
+          patient: { select: { waPrefs: true } },
+        },
+        take: 500,
+      });
+
+      const rows: Prisma.WhatsAppMessageCreateManyInput[] = [];
+      for (const a of appointments) {
+        const untilStart = a.startsAt.getTime() - now.getTime();
+        const lastChange = Math.max(a.createdAt.getTime(), a.rescheduledAt?.getTime() ?? 0);
+        const base = { clinicId: a.clinicId, patientId: a.patientId, appointmentId: a.id };
+        if (untilStart <= 2 * HOUR) {
+          // Marcado há menos de 1 hora: o aviso de agendamento já basta.
+          if (wants(a.patient.waPrefs, 'reminder2h', a.clinic.waReminder2h) && now.getTime() - lastChange > HOUR) {
+            rows.push({ ...base, kind: WaKind.REMINDER_2H, dedupeKey: `REMINDER_2H:${a.id}:${a.startsAt.getTime()}` });
+          }
+        } else if (wants(a.patient.waPrefs, 'reminder24h', a.clinic.waReminder24h) && now.getTime() - lastChange > 4 * HOUR) {
+          rows.push({ ...base, kind: WaKind.REMINDER_24H, dedupeKey: `REMINDER_24H:${a.id}:${a.startsAt.getTime()}` });
+        }
+      }
+      if (rows.length) await this.prisma.whatsAppMessage.createMany({ data: rows, skipDuplicates: true });
+    } catch (error) {
+      this.logger.warn(`Falha ao agendar lembretes: ${(error as Error).message}`);
+    }
+  }
+
+  @Cron('5 * * * *')
+  async scheduleBirthdays(now = new Date()): Promise<void> {
+    if (!this.active) return;
+    try {
+      const clinics = await this.prisma.clinic.findMany({ where: clinicCanSend(now), select: { id: true, timezone: true, waBirthday: true } });
+      for (const clinic of clinics) {
+        const local = zonedParts(now, clinic.timezone);
+        if (local.minuteOfDay < BIRTHDAY_HOUR * 60) continue;
+        const [year, month, day] = local.ymd.split('-').map(Number);
+        // Quem nasceu em 29/02 recebe em 28/02 nos anos que não são bissextos.
+        const isFeb28NonLeap = month === 2 && day === 28 && addDaysYmd(local.ymd, 1).endsWith('-03-01');
+        const patients = await this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Patient"
+          WHERE "clinicId" = ${clinic.id}::uuid AND "birthDate" IS NOT NULL AND "whatsappOptIn" = true
+            AND phone IS NOT NULL AND "anonymizedAt" IS NULL AND "archivedAt" IS NULL
+            AND EXTRACT(MONTH FROM "birthDate") = ${month}
+            AND (EXTRACT(DAY FROM "birthDate") = ${day} OR (${isFeb28NonLeap} AND EXTRACT(DAY FROM "birthDate") = 29))
+            -- A escolha do paciente vale mais que a da clínica.
+            AND COALESCE(("waPrefs"->>'birthday')::boolean, ${clinic.waBirthday})`;
+        if (!patients.length) continue;
+        await this.prisma.whatsAppMessage.createMany({
+          data: patients.map((p) => ({ clinicId: clinic.id, patientId: p.id, kind: WaKind.BIRTHDAY, dedupeKey: `BIRTHDAY:${p.id}:${year}` })),
+          skipDuplicates: true,
+        });
+      }
+    } catch (error) {
+      this.logger.warn(`Falha ao agendar aniversários: ${(error as Error).message}`);
+    }
+  }
+
+  /** Histórico de mensagens: guardado por 90 dias. */
+  @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  async purgeOld(): Promise<void> {
+    await this.prisma.whatsAppMessage.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 90 * 24 * HOUR) } } }).catch(() => undefined);
+  }
+
+  // ---------- Envio ----------
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async drain(): Promise<number> {
+    if (!this.active || !this.connection.isOpen || this.draining) return 0;
+    this.draining = true;
+    let sent = 0;
+    try {
+      const queued = await this.prisma.whatsAppMessage.findMany({
+        where: { status: 'PENDING' },
+        include: messageInclude,
+        orderBy: { createdAt: 'asc' },
+        take: BATCH,
+      });
+      for (const message of queued) {
+        if (!this.connection.isOpen) break;
+        if (await this.sendOne(message)) {
+          sent++;
+          await this.pause();
+        }
+      }
+    } catch (error) {
+      this.logger.warn(`Falha na rodada de envio: ${(error as Error).message}`);
+    } finally {
+      this.draining = false;
+    }
+    return sent;
+  }
+
+  /** Envia uma mensagem da fila. Devolve true se algo foi enviado. */
+  private async sendOne(message: QueuedMessage): Promise<boolean> {
+    const now = new Date();
+    const skip = this.skipReason(message, now);
+    if (skip) {
+      await this.prisma.whatsAppMessage.update({ where: { id: message.id }, data: { status: 'SKIPPED', error: skip } });
+      return false;
+    }
+
+    const ctx = await this.withSeriesCount(message, this.context(message, now));
+    const text = this.render(message, ctx);
+    const to = toInternationalBR(message.patient.phone ?? '');
+    try {
+      if (!to) throw new Error('Telefone inválido para WhatsApp');
+      const jid = await this.connection.resolveJid(to);
+      if (!jid) throw new Error('Este número não tem WhatsApp');
+      await this.connection.sendText(jid, text);
+      await this.prisma.whatsAppMessage.update({
+        where: { id: message.id },
+        data: { status: 'SENT', jid, sentAt: new Date(), asksReply: !!ctx.askConfirmation, error: null },
+      });
+      if (message.appointmentId && (message.kind === 'REMINDER_24H' || message.kind === 'REMINDER_2H')) {
+        await this.prisma.appointment.update({ where: { id: message.appointmentId }, data: { reminderSentAt: new Date(), reminderError: null } });
+      }
+      return true;
+    } catch (error) {
+      const reason = (error as Error).message.slice(0, 255);
+      await this.prisma.whatsAppMessage.update({ where: { id: message.id }, data: { status: 'FAILED', error: reason } });
+      if (message.appointmentId && (message.kind === 'REMINDER_24H' || message.kind === 'REMINDER_2H')) {
+        await this.prisma.appointment.update({ where: { id: message.appointmentId }, data: { reminderError: reason } }).catch(() => undefined);
+      }
+      return false;
+    }
+  }
+
+  /** Motivo para não enviar (conferido na hora do envio), ou null. */
+  private skipReason(m: QueuedMessage, now: Date): string | null {
+    const stale = STALE_AFTER[m.kind];
+    if (stale && now.getTime() - m.createdAt.getTime() > stale) return 'Expirou (WhatsApp estava desconectado)';
+    const { clinic, patient, appointment } = m;
+    if (!clinic.remindersEnabled) return 'Lembretes desligados na clínica';
+    if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) return 'Plano sem lembretes';
+    const pref = PREF_OF[m.kind];
+    const own = (patient.waPrefs as WaPrefs | null)?.[pref];
+    if (own === false) return 'Desligado para este paciente';
+    if (own === undefined && !clinic[CLINIC_FLAG[pref]]) return 'Tipo de mensagem desligado na clínica';
+    if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
+
+    if (m.kind === 'BIRTHDAY') return null;
+    if (!appointment) return 'Atendimento não existe mais';
+    if (m.kind === 'CANCELED') {
+      if (appointment.status !== AppointmentStatus.CANCELED) return 'Atendimento não está mais cancelado';
+      if (appointment.patientReply === 'CANCELED') return 'O próprio paciente cancelou';
+      return null;
+    }
+    if (!OPEN.includes(appointment.status)) return 'Atendimento não está mais marcado';
+    const untilStart = appointment.startsAt.getTime() - now.getTime();
+    if (untilStart <= 5 * 60_000) return 'Horário já passou';
+    if (m.kind === 'REMINDER_24H' && untilStart <= HOUR) return 'Muito perto do horário';
+    // Lembrete de um horário antigo (a sessão foi remarcada depois).
+    if ((m.kind === 'REMINDER_24H' || m.kind === 'REMINDER_2H' || m.kind === 'RESCHEDULED') && !m.dedupeKey.endsWith(`:${appointment.startsAt.getTime()}`)) {
+      return 'Sessão remarcada';
+    }
+    return null;
+  }
+
+  private context(m: QueuedMessage, now: Date): MessageContext {
+    const a = m.appointment;
+    const askConfirmation =
+      (m.kind === 'REMINDER_24H' || m.kind === 'REMINDER_2H') && a?.status === AppointmentStatus.SCHEDULED && a.patientReply !== 'RESCHEDULE';
+    return {
+      patientName: m.patient.name,
+      clinicName: m.clinic.name,
+      professionalName: a ? (a.professional.docName ?? a.professional.name) : undefined,
+      contactPhone: a?.professional.whatsappPhone,
+      when: a ? describeWhen(a.startsAt, m.clinic.timezone, now) : undefined,
+      meetingUrl: a?.videoCall ? a.meetingUrl : null,
+      askConfirmation,
+      wholeSeries: m.dedupeKey.startsWith('CANCELED_SERIES:'),
+      variant: Math.floor(Math.random() * 6),
+    };
+  }
+
+  private render(m: QueuedMessage, ctx: MessageContext): string {
+    switch (m.kind) {
+      case 'BOOKED':
+        return bookedText(ctx);
+      case 'REMINDER_24H':
+        return reminder24hText(ctx);
+      case 'REMINDER_2H':
+        return reminder2hText(ctx);
+      case 'CANCELED':
+        return canceledText(ctx);
+      case 'RESCHEDULED':
+        return rescheduledText(ctx);
+      case 'BIRTHDAY':
+        return birthdayText(ctx);
+    }
+  }
+
+  /** Quantas sessões seguintes da repetição ficaram marcadas (aviso de agendamento). */
+  private async withSeriesCount(m: QueuedMessage, ctx: MessageContext): Promise<MessageContext> {
+    if (m.kind !== 'BOOKED' || !m.appointment?.seriesId) return ctx;
+    const more = await this.prisma.appointment.count({
+      where: { seriesId: m.appointment.seriesId, startsAt: { gt: m.appointment.startsAt }, status: { in: OPEN } },
+    });
+    return { ...ctx, moreInSeries: more };
+  }
+
+  // ---------- Respostas do paciente ----------
+
+  async handleInbound({ jids, text }: InboundMessage): Promise<void> {
+    if (!this.active) return;
+    const keys = new Set(
+      jids
+        .map(jidPhone)
+        .filter((p): p is string => !!p)
+        .map(phoneKey),
+    );
+    // Última mensagem enviada a esta pessoa nos últimos 4 dias.
+    const recent = await this.prisma.whatsAppMessage.findMany({
+      where: { status: 'SENT', sentAt: { gt: new Date(Date.now() - 4 * 24 * HOUR) }, jid: { not: null } },
+      orderBy: { sentAt: 'desc' },
+      take: 500,
+      include: messageInclude,
+    });
+    const mine = recent.filter((m) => jids.includes(m.jid!) || keys.has(phoneKey(jidPhone(m.jid) ?? '')));
+    if (mine.length === 0) return; // não é paciente de nenhuma clínica: ninguém responde
+
+    const choice = parseReply(text);
+    const asking = mine.find(
+      (m) => m.asksReply && m.appointment && OPEN.includes(m.appointment.status) && m.appointment.startsAt.getTime() > Date.now() - HOUR,
+    );
+    const replyTo = mine[0].jid!;
+    if (!choice || !asking) {
+      await this.sendNotice(replyTo, mine[0]);
+      return;
+    }
+    await this.applyChoice(choice, asking, replyTo);
+  }
+
+  private async applyChoice(choice: 1 | 2 | 3, m: QueuedMessage, replyTo: string): Promise<void> {
+    const id = m.appointmentId!;
+    const now = new Date();
+    if (choice === 1) {
+      await this.prisma.appointment.updateMany({
+        where: { id, status: { in: OPEN } },
+        data: { status: AppointmentStatus.CONFIRMED, patientReply: 'CONFIRMED', patientRepliedAt: now },
+      });
+    } else if (choice === 2) {
+      const before = await this.prisma.appointment.findUniqueOrThrow({ where: { id } });
+      await this.prisma.appointment.update({ where: { id }, data: { status: AppointmentStatus.CANCELED, patientReply: 'CANCELED', patientRepliedAt: now } });
+      if (before.googleEventId) await this.google.syncAfterUpdate(before);
+    } else {
+      await this.prisma.appointment.update({ where: { id }, data: { patientReply: 'RESCHEDULE', patientRepliedAt: now } });
+    }
+    const action = { 1: 'WHATSAPP_CONFIRMED', 2: 'WHATSAPP_CANCELED', 3: 'WHATSAPP_RESCHEDULE' }[choice];
+    await this.audit.log({ clinicId: m.clinicId, action, entity: 'Appointment', entityId: id });
+    // Respondeu: os próximos lembretes desta sessão não pedem resposta de novo.
+    await this.prisma.whatsAppMessage.updateMany({ where: { appointmentId: id, asksReply: true }, data: { asksReply: false } });
+
+    const ctx = this.context(m, now);
+    await this.connection.sendText(replyTo, replyAckText(choice, ctx)).catch((e: Error) => this.logger.warn(`Falha ao responder: ${e.message}`));
+  }
+
+  private async sendNotice(jid: string, m: QueuedMessage): Promise<void> {
+    const last = this.noticeSentAt.get(jid) ?? 0;
+    if (Date.now() - last < 24 * HOUR) return;
+    this.noticeSentAt.set(jid, Date.now());
+    await this.connection
+      .sendText(jid, automatedNoticeText(m.clinic.name, m.appointment?.professional.whatsappPhone))
+      .catch((e: Error) => this.logger.warn(`Falha ao responder: ${e.message}`));
+  }
+
+  // ---------- Painel da plataforma ----------
+
+  async stats(): Promise<{
+    sentToday: number;
+    failedToday: number;
+    pending: number;
+    recentFailures: { kind: WaKind; error: string | null; createdAt: Date }[];
+  }> {
+    const since = new Date(Date.now() - 24 * HOUR);
+    const [sentToday, failedToday, pending, recentFailures] = await Promise.all([
+      this.prisma.whatsAppMessage.count({ where: { status: 'SENT', sentAt: { gt: since } } }),
+      this.prisma.whatsAppMessage.count({ where: { status: 'FAILED', createdAt: { gt: since } } }),
+      this.prisma.whatsAppMessage.count({ where: { status: 'PENDING' } }),
+      this.prisma.whatsAppMessage.findMany({
+        where: { status: 'FAILED' },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+        select: { kind: true, error: true, createdAt: true },
+      }),
+    ]);
+    return { sentToday, failedToday, pending, recentFailures };
+  }
+}
