@@ -17,16 +17,32 @@ interface NavItem {
   platform?: boolean;
 }
 
-const NAV: NavItem[] = [
-  { to: '/', label: 'Início', icon: LayoutDashboard },
-  { to: '/agenda', label: 'Agenda', icon: CalendarDays },
-  { to: '/pacientes', label: 'Pacientes', icon: UsersRound },
-  { to: '/financeiro', label: 'Financeiro', icon: Wallet, roles: ['ADMIN', 'RECEPTIONIST'] },
-  { to: '/equipe', label: 'Equipe', icon: Users, roles: ['ADMIN'] },
-  { to: '/clinica', label: 'Clínica', icon: Building2, roles: ['ADMIN'] },
-  { to: '/assinatura', label: 'Assinatura', icon: BadgeCheck, roles: ['ADMIN'] },
-  { to: '/configuracoes', label: 'Minha conta', icon: Settings },
-  { to: '/plataforma', label: 'Plataforma', icon: ShieldCheck, platform: true },
+interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
+/** Menu em grupos: o que é do dia a dia primeiro, depois a gestão e por fim a conta. */
+const NAV: NavSection[] = [
+  { title: 'Visão geral', items: [{ to: '/', label: 'Painel', icon: LayoutDashboard }] },
+  {
+    title: 'Atendimento',
+    items: [
+      { to: '/agenda', label: 'Agenda', icon: CalendarDays },
+      { to: '/pacientes', label: 'Pacientes e prontuários', icon: UsersRound },
+    ],
+  },
+  {
+    title: 'Gestão da clínica',
+    items: [
+      { to: '/financeiro', label: 'Financeiro', icon: Wallet, roles: ['ADMIN', 'RECEPTIONIST'] },
+      { to: '/equipe', label: 'Equipe', icon: Users, roles: ['ADMIN'] },
+      { to: '/clinica', label: 'Configurações da clínica', icon: Building2, roles: ['ADMIN'] },
+      { to: '/assinatura', label: 'Assinatura', icon: BadgeCheck, roles: ['ADMIN'] },
+    ],
+  },
+  { title: 'Conta', items: [{ to: '/configuracoes', label: 'Minha conta', icon: Settings }] },
+  { title: 'Plataforma', items: [{ to: '/plataforma', label: 'Painel da plataforma', icon: ShieldCheck, platform: true }] },
 ];
 
 export function AppLayout() {
@@ -34,7 +50,9 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   if (!user) return null;
 
-  const items = NAV.filter((item) => (!item.roles || hasRole(...item.roles)) && (!item.platform || user.platformAdmin));
+  const visible = (item: NavItem) => (!item.roles || hasRole(...item.roles)) && (!item.platform || user.platformAdmin);
+  // Grupo sem nenhum item liberado para o papel do usuário não aparece.
+  const sections = NAV.map((section) => ({ ...section, items: section.items.filter(visible) })).filter((section) => section.items.length > 0);
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -48,23 +66,30 @@ export function AppLayout() {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3" aria-label="Menu principal">
-        {items.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === '/'}
-            onClick={() => setMobileOpen(false)}
-            className={({ isActive }) =>
-              clsx(
-                'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
-                isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-              )
-            }
-          >
-            <Icon className="size-[18px]" />
-            {label}
-          </NavLink>
+      <nav className="flex-1 space-y-5 px-3 pb-2" aria-label="Menu principal">
+        {sections.map((section) => (
+          <div key={section.title}>
+            <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{section.title}</p>
+            <div className="space-y-0.5">
+              {section.items.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={to === '/'}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    clsx(
+                      'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
+                      isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                    )
+                  }
+                >
+                  <Icon className="size-[18px] shrink-0" />
+                  <span className="truncate">{label}</span>
+                </NavLink>
+              ))}
+            </div>
+          </div>
         ))}
       </nav>
 

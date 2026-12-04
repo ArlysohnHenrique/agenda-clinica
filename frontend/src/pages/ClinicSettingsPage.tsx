@@ -47,7 +47,7 @@ export function ClinicSettingsPage() {
 
   return (
     <>
-      <PageHeader title="Clínica" description="Dados, agendamento online, lembretes, pagamentos e horários de atendimento." />
+      <PageHeader title="Configurações da clínica" description="Dados, agendamento online, lembretes, pagamentos e horários de atendimento." />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Coluna da esquerda: dois cartões curtos, um embaixo do outro, com a altura do cartão do agendamento online. */}
         <div className="flex flex-col gap-6">
