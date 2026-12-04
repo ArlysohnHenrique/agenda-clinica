@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -47,6 +48,8 @@ export function PatientFormModal({ open, patient, onClose }: Props) {
 
 function PatientForm({ patient, onDone }: { patient: Patient | null; onDone: () => void }) {
   const queryClient = useQueryClient();
+  // CPF de um paciente arquivado: oferece reativar o cadastro antigo em vez de criar outro.
+  const [archivedConflict, setArchivedConflict] = useState<{ id: string; message: string } | null>(null);
   const {
     register,
     handleSubmit,
@@ -73,7 +76,24 @@ function PatientForm({ patient, onDone }: { patient: Patient | null; onDone: () 
       toast.success(patient ? 'Paciente atualizado' : 'Paciente cadastrado');
       onDone();
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Erro ao salvar'),
+    onError: (error) => {
+      const archivedId = error instanceof ApiError ? error.details.archivedPatientId : undefined;
+      if (typeof archivedId === 'string') {
+        setArchivedConflict({ id: archivedId, message: error.message });
+        return;
+      }
+      toast.error(error instanceof ApiError ? error.message : 'Erro ao salvar');
+    },
+  });
+
+  const reactivate = useMutation({
+    mutationFn: (id: string) => api.post<Patient>(`/patients/${id}/unarchive`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patientsAll });
+      toast.success('Cadastro reativado', { description: 'Confira e atualize os dados na ficha do paciente, se precisar.' });
+      onDone();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível reativar'),
   });
 
   return (
@@ -94,6 +114,14 @@ function PatientForm({ patient, onDone }: { patient: Patient | null; onDone: () 
         />
         <Checkbox label="Aceita receber lembretes por WhatsApp" {...register('whatsappOptIn')} />
       </div>
+      {archivedConflict && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p>{archivedConflict.message}</p>
+          <Button size="sm" className="mt-2" loading={reactivate.isPending} onClick={() => reactivate.mutate(archivedConflict.id)}>
+            Reativar cadastro
+          </Button>
+        </div>
+      )}
       <div className="flex justify-end gap-2 pt-2">
         <Button variant="secondary" onClick={onDone}>
           Cancelar

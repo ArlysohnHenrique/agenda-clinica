@@ -11,6 +11,8 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** Campos extras da resposta de erro (ex.: archivedPatientId). */
+    public readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -70,15 +72,17 @@ function refreshSession(): Promise<boolean> {
 
 async function parseError(res: Response): Promise<ApiError> {
   let message = 'Algo deu errado. Tente novamente.';
+  let details: Record<string, unknown> = {};
   try {
-    const data = (await res.json()) as { message?: string | string[] };
+    const data = (await res.json()) as { message?: string | string[] } & Record<string, unknown>;
+    details = data;
     if (Array.isArray(data.message)) message = data.message.join('\n');
     else if (data.message) message = data.message;
   } catch {
     /* resposta sem JSON */
   }
   if (res.status === 429) message = 'Muitas tentativas. Aguarde um pouco e tente novamente.';
-  return new ApiError(res.status, message);
+  return new ApiError(res.status, message, details);
 }
 
 async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {

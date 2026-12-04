@@ -81,6 +81,25 @@ describe('segurança da API (e2e)', () => {
     expect(wrongPassword.body.message).toBe(unknownEmail.body.message);
   });
 
+  it('CPF de paciente arquivado: avisa e permite reativar o cadastro antigo', async () => {
+    const cpf = '52998224725';
+    const first = await clinicA.post('/api/patients').set(H).send({ name: 'Paciente Arquivado', cpf, consent: true }).expect(201);
+    // CPF repetido de paciente ativo: mensagem simples, sem id.
+    const active = await clinicA.post('/api/patients').set(H).send({ name: 'Outro', cpf, consent: true }).expect(409);
+    expect(active.body.archivedPatientId).toBeUndefined();
+
+    await clinicA.post(`/api/patients/${first.body.id}/archive`).set(H).expect(201);
+    const again = await clinicA.post('/api/patients').set(H).send({ name: 'Paciente Novo', cpf, consent: true }).expect(409);
+    expect(again.body.message).toContain('arquivado');
+    expect(again.body.archivedPatientId).toBe(first.body.id);
+
+    // Outra clínica pode cadastrar o mesmo CPF sem ver nada da primeira.
+    const other = await clinicB.post('/api/patients').set(H).send({ name: 'Paciente B', cpf, consent: true }).expect(201);
+    expect(other.body.id).not.toBe(first.body.id);
+
+    await clinicA.post(`/api/patients/${first.body.id}/unarchive`).set(H).expect(201);
+  });
+
   describe('prontuário', () => {
     let professional: ReturnType<typeof request.agent>;
     let receptionist: ReturnType<typeof request.agent>;

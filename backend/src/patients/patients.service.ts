@@ -80,7 +80,7 @@ export class PatientsService {
   }
 
   async create(actor: AuthUser, dto: CreatePatientDto): Promise<PatientView> {
-    const patient = await this.withCpfConflict(() =>
+    const patient = await this.withCpfConflict(actor, dto.cpf, () =>
       this.prisma.patient.create({
         data: { ...this.toData(dto), name: dto.name, clinicId: actor.clinicId },
         select: patientSelect,
@@ -95,7 +95,7 @@ export class PatientsService {
     const data = this.toData(dto);
     // Mantém a data original do consentimento quando ele apenas continua marcado.
     if (dto.consent === true && current.consentAt) data.consentAt = current.consentAt;
-    const patient = await this.withCpfConflict(() => this.prisma.patient.update({ where: { id }, data, select: patientSelect }));
+    const patient = await this.withCpfConflict(actor, dto.cpf, () => this.prisma.patient.update({ where: { id }, data, select: patientSelect }));
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'Patient', entityId: id });
     return patient;
   }
@@ -137,11 +137,26 @@ export class PatientsService {
     return patient;
   }
 
-  private async withCpfConflict<T>(operation: () => Promise<T>): Promise<T> {
+  /**
+   * CPF repetido na clínica. Se for de um paciente ARQUIVADO (o botão de "remover" da lista arquiva, não apaga,
+   * para preservar o histórico), avisa e devolve o id para a tela oferecer reativar o cadastro antigo.
+   */
+  private async withCpfConflict<T>(actor: AuthUser, cpf: string | null | undefined, operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = cpf
+          ? await this.prisma.patient.findFirst({ where: { clinicId: actor.clinicId, cpf }, select: { id: true, name: true, archivedAt: true } })
+          : null;
+        if (existing?.archivedAt) {
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            message: `Este CPF é do paciente arquivado ${existing.name}. Reative o cadastro dele (o histórico é mantido).`,
+            archivedPatientId: existing.id,
+          });
+        }
         throw new ConflictException('Já existe um paciente com este CPF');
       }
       throw error;

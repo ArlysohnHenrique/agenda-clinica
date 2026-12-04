@@ -351,7 +351,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         </Button>
       </div>
 
-      <Modal open={paymentStep !== null} onClose={() => setPaymentStep(null)} title="Forma de pagamento" description={paymentStep ? paymentSummary(paymentStep) : undefined}>
+      <Modal open={paymentStep !== null} onClose={() => setPaymentStep(null)} title={paymentStep?.videoCall && !paymentStep.repeat ? 'Atendimento online' : 'Forma de pagamento'} description={paymentStep ? paymentSummary(paymentStep) : undefined}>
         {paymentStep && (
           <PaymentStep
             data={paymentStep}
@@ -379,8 +379,10 @@ function paymentSummary(data: FormData): string {
 }
 
 /**
- * Janela que aparece ao salvar um novo agendamento: como o paciente vai pagar (Pix já marcado).
- * No atendimento por videochamada, também oferece mandar a cobrança online na hora.
+ * Janela que aparece ao salvar um novo agendamento.
+ * - Presencial: como o paciente vai pagar (Pix já marcado).
+ * - Online (videochamada): só a pergunta "enviar cobrança?"; marcando, o botão vira "Salvar e enviar cobrança".
+ *   Sem marcar, salva e a clínica combina o pagamento por fora (ex.: manda o Pix depois).
  */
 function PaymentStep({
   data,
@@ -396,50 +398,63 @@ function PaymentStep({
   onSaveAndCharge: (method: PaymentMethod) => void;
 }) {
   const [method, setMethod] = useState<PaymentMethod>(data.paymentMethod);
+  const [sendCharge, setSendCharge] = useState(false);
   const hasPrice = !!parseMoney(data.price);
-  const canCharge = data.videoCall && !data.repeat;
+  const online = data.videoCall && !data.repeat;
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Forma de pagamento">
-        {METHODS.map((m) => (
-          <button
-            key={m}
-            type="button"
-            role="radio"
-            aria-checked={method === m}
-            onClick={() => setMethod(m)}
-            className={
-              method === m
-                ? 'rounded-xl border-2 border-brand-500 bg-brand-50 px-3 py-2.5 text-left text-sm font-semibold text-brand-800'
-                : 'rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+      {online ? (
+        <div className="rounded-xl border border-slate-200 p-3">
+          <Checkbox
+            label="Deseja enviar a cobrança?"
+            hint={
+              hasPrice
+                ? 'O paciente recebe no WhatsApp um link para pagar por PIX ou cartão, e o pagamento entra sozinho no financeiro.'
+                : 'Informe o valor do atendimento para enviar a cobrança.'
             }
-          >
-            {METHOD_LABEL[m]}
-          </button>
-        ))}
-      </div>
-      {data.repeat && <p className="text-xs text-slate-500">Vale para todos os atendimentos da repetição.</p>}
-
-      {canCharge && (
-        <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-3 text-sm text-slate-700">
-          <p className="font-medium text-slate-900">Atendimento online</p>
-          <p className="mt-0.5 text-xs text-slate-600">
-            {hasPrice ? 'Envie já a cobrança: o paciente recebe no WhatsApp um link para pagar por PIX ou cartão.' : 'Informe o valor do atendimento para enviar a cobrança.'}
-          </p>
-          <Button className="mt-3 w-full" disabled={!hasPrice} loading={saving} onClick={() => onSaveAndCharge(method)}>
-            <CreditCard className="size-4" /> Salvar e enviar cobrança
-          </Button>
+            checked={sendCharge}
+            disabled={!hasPrice}
+            onChange={(e) => setSendCharge(e.target.checked)}
+          />
         </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Forma de pagamento">
+            {METHODS.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={method === m}
+                onClick={() => setMethod(m)}
+                className={
+                  method === m
+                    ? 'rounded-xl border-2 border-brand-500 bg-brand-50 px-3 py-2.5 text-left text-sm font-semibold text-brand-800'
+                    : 'rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                }
+              >
+                {METHOD_LABEL[m]}
+              </button>
+            ))}
+          </div>
+          {data.repeat && <p className="text-xs text-slate-500">Vale para todos os atendimentos da repetição.</p>}
+        </>
       )}
 
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="secondary" onClick={onBack}>
           Voltar
         </Button>
-        <Button variant={canCharge && hasPrice ? 'secondary' : 'primary'} loading={saving} onClick={() => onSave(method)}>
-          Salvar
-        </Button>
+        {online && sendCharge ? (
+          <Button loading={saving} onClick={() => onSaveAndCharge(method)}>
+            <CreditCard className="size-4" /> Salvar e enviar cobrança
+          </Button>
+        ) : (
+          <Button loading={saving} onClick={() => onSave(method)}>
+            Salvar
+          </Button>
+        )}
       </div>
     </div>
   );
