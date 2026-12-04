@@ -20,9 +20,10 @@ const DAY_START_HOUR = 7;
 const DAY_END_HOUR = 21;
 const HOUR_PX = 64;
 const SLOT_MINUTES = 15;
-// Listras vermelhas: horário em que o profissional não atende.
+// Listras cinza-claro: horário em que o profissional não atende.
 const OFF_HOURS_STYLE = {
-  backgroundImage: 'repeating-linear-gradient(135deg, rgba(244, 63, 94, 0.16) 0 6px, rgba(244, 63, 94, 0.04) 6px 12px)',
+  backgroundColor: 'rgba(148, 163, 184, 0.08)',
+  backgroundImage: 'repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.18) 0 6px, transparent 6px 12px)',
 };
 const HOURS = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR }, (_, i) => DAY_START_HOUR + i);
 
@@ -133,7 +134,7 @@ export function AgendaPage() {
 
       {availability && (
         <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
-          <span className="inline-block size-3.5 rounded border border-rose-200" style={OFF_HOURS_STYLE} />
+          <span className="inline-block size-3.5 rounded border border-slate-200" style={OFF_HOURS_STYLE} />
           {shownName ? `Fora do horário de atendimento de ${shownName}` : 'Nenhum profissional atende'}
         </p>
       )}
