@@ -1,6 +1,6 @@
-import { IsBoolean, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { Trim } from '../common/validation';
+import { OptionalText, Trim } from '../common/validation';
 
 export const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/;
 
@@ -24,4 +24,24 @@ export class UpdateClinicDto {
   @IsOptional()
   @IsBoolean()
   remindersEnabled?: boolean;
+}
+
+/** Valores e WhatsApp de um profissional no agendamento online. Valor vazio: a duração não é oferecida. */
+export class UpdateBookingOptionsDto {
+  @ValidateIf((_, v) => v !== null)
+  @IsInt({ message: 'Valor inválido' })
+  @Min(1, { message: 'Valor inválido' })
+  @Max(10_000_000, { message: 'Valor alto demais' })
+  price30Cents: number | null;
+
+  @ValidateIf((_, v) => v !== null)
+  @IsInt({ message: 'Valor inválido' })
+  @Min(1, { message: 'Valor inválido' })
+  @Max(10_000_000, { message: 'Valor alto demais' })
+  price60Cents: number | null;
+
+  @OptionalText()
+  @ValidateIf((_, v) => v !== null)
+  @Matches(/^[0-9()+ -]{8,20}$/, { message: 'WhatsApp inválido' })
+  whatsappPhone: string | null;
 }

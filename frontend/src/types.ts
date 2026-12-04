@@ -143,13 +143,29 @@ export interface PublicClinic {
   timezone: string;
   /** A clínica recebe pagamentos online (Mercado Pago conectado). */
   acceptsPayments: boolean;
-  professionals: { id: string; name: string; specialty: string | null; priceCents: number | null }[];
+  professionals: { id: string; name: string; specialty: string | null; durations: DurationOption[] }[];
+}
+
+/** Duração que o paciente pode escolher no agendamento online e o valor dela. */
+export interface DurationOption {
+  minutes: 30 | 60;
+  priceCents: number;
+}
+
+/** Clínica → agendamento online: valores (30 min e 1 hora) e WhatsApp de cada profissional. */
+export interface BookingOptions {
+  id: string;
+  name: string;
+  price30Cents: number | null;
+  price60Cents: number | null;
+  whatsappPhone: string | null;
 }
 
 /** Resposta do agendamento pela página pública. */
 export interface BookingConfirmation {
   startsAt: string;
   professionalName: string;
+  endsAt: string;
   priceCents: number | null;
   /** Token da página /pagar quando o paciente escolheu pagar agora. */
   paymentToken: string | null;
@@ -171,9 +187,6 @@ export interface ProfessionalProfile {
   docPhone: string | null;
   docAddress: string | null;
   docCity: string | null;
-  /** Agendamento online: valor da consulta e WhatsApp que recebe o aviso do paciente. */
-  bookingPriceCents: number | null;
-  whatsappPhone: string | null;
   /** Data URL da imagem, pronta para <img src>. */
   logo: string | null;
   signature: string | null;

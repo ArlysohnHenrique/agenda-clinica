@@ -30,6 +30,22 @@ describe('horários livres para agendamento online', () => {
     expect(times(computeSlots({ ...base, now }))[0]).toBe('12:40');
   });
 
+  it('com a duração escolhida, oferece inícios de 30 em 30 minutos que cabem inteiros', () => {
+    // 1 hora: 08:00 até 11:00 (de 30 em 30) e 14:00, 14:30, 15:00 — em UTC (+3h)
+    expect(times(computeSlots({ ...base, durationMinutes: 60 }))).toEqual(['11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '17:00', '17:30', '18:00']);
+    // 30 minutos: o último início da tarde é 15:30
+    const half = computeSlots({ ...base, durationMinutes: 30 });
+    expect(times(half).slice(-4)).toEqual(['17:00', '17:30', '18:00', '18:30']);
+    expect(half.every((s) => s.end.getTime() - s.start.getTime() === 30 * 60_000)).toBe(true);
+  });
+
+  it('com a duração escolhida, não oferece início que esbarra num horário ocupado', () => {
+    const busy = [{ start: new Date('2026-12-03T12:00:00Z'), end: new Date('2026-12-03T12:50:00Z') }];
+    // 1 hora: 08:30 (até 09:30) esbarra no ocupado das 09:00 às 09:50; 10:00 fica livre
+    const slots = times(computeSlots({ ...base, durationMinutes: 60, busy })).filter((t) => t < '15:00');
+    expect(slots).toEqual(['11:00', '13:00', '13:30', '14:00']);
+  });
+
   it('não oferece nada em dia sem expediente', () => {
     expect(computeSlots({ ...base, ymd: '2026-12-06' })).toEqual([]);
   });

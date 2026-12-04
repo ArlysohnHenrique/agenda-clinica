@@ -24,7 +24,21 @@ export interface PublicClinic {
   timezone: string;
   /** A clínica recebe pagamentos online (Mercado Pago conectado). */
   acceptsPayments: boolean;
-  professionals: { id: string; name: string; specialty: string | null; priceCents: number | null }[];
+  professionals: { id: string; name: string; specialty: string | null; durations: DurationOption[] }[];
+}
+
+/** Duração que o paciente pode escolher e o valor dela. */
+export interface DurationOption {
+  minutes: 30 | 60;
+  priceCents: number;
+}
+
+/** Durações oferecidas: só as que têm valor. Nenhuma: o paciente não escolhe e não há valor. */
+function durationOptions(user: { bookingPrice30Cents: number | null; bookingPrice60Cents: number | null }): DurationOption[] {
+  const options: DurationOption[] = [];
+  if (user.bookingPrice30Cents && user.bookingPrice30Cents > 0) options.push({ minutes: 30, priceCents: user.bookingPrice30Cents });
+  if (user.bookingPrice60Cents && user.bookingPrice60Cents > 0) options.push({ minutes: 60, priceCents: user.bookingPrice60Cents });
+  return options;
 }
 
 export interface BookingConfirmation {
@@ -61,20 +75,20 @@ export class BookingService {
         role: { in: [Role.ADMIN, Role.PROFESSIONAL] },
         availability: { some: {} },
       },
-      select: { id: true, name: true, specialty: true, bookingPriceCents: true },
+      select: { id: true, name: true, specialty: true, bookingPrice30Cents: true, bookingPrice60Cents: true },
       orderBy: { name: 'asc' },
     });
     return {
       name: clinic.name,
       timezone: clinic.timezone,
       acceptsPayments: clinic.acceptsPayments,
-      professionals: professionals.map(({ bookingPriceCents, ...p }) => ({ ...p, priceCents: bookingPriceCents && bookingPriceCents > 0 ? bookingPriceCents : null })),
+      professionals: professionals.map((p) => ({ id: p.id, name: p.name, specialty: p.specialty, durations: durationOptions(p) })),
     };
   }
 
-  async getSlots(slug: string, professionalId: string, ymd: string): Promise<string[]> {
+  async getSlots(slug: string, professionalId: string, ymd: string, minutes?: number): Promise<string[]> {
     const clinic = await this.findClinic(slug);
-    const slots = await this.slotsFor(this.prisma, clinic, professionalId, ymd);
+    const { slots } = await this.slotsFor(this.prisma, clinic, professionalId, ymd, minutes);
     return slots.map((s) => s.start.toISOString());
   }
 
@@ -92,11 +106,11 @@ export class BookingService {
     await this.assertBookingLimits(clinic.id, dto.phone);
 
     const appointment = await serializable(this.prisma, async (tx) => {
-      const slot = (await this.slotsFor(tx, clinic, dto.professionalId, ymd)).find((s) => s.start.getTime() === startsAt.getTime());
+      const { slots, option } = await this.slotsFor(tx, clinic, dto.professionalId, ymd, dto.minutes);
+      const slot = slots.find((s) => s.start.getTime() === startsAt.getTime());
       if (!slot) throw new ConflictException('Este horário não está mais disponível. Escolha outro.');
       await assertNoOverlap(tx, dto.professionalId, slot.start, slot.end);
 
-      const { bookingPriceCents } = await tx.user.findUniqueOrThrow({ where: { id: dto.professionalId }, select: { bookingPriceCents: true } });
       const patientId = await this.findOrCreatePatient(tx, clinic.id, dto);
       const created = await tx.appointment.create({
         data: {
@@ -107,7 +121,7 @@ export class BookingService {
           endsAt: slot.end,
           source: AppointmentSource.ONLINE,
           // Com valor, o atendimento já entra como "A receber" (ou é pago agora pelo link).
-          priceCents: bookingPriceCents && bookingPriceCents > 0 ? bookingPriceCents : null,
+          priceCents: option?.priceCents ?? null,
         },
         select: { id: true, startsAt: true, endsAt: true, priceCents: true, professional: { select: { name: true, whatsappPhone: true } } },
       });
@@ -170,7 +184,14 @@ export class BookingService {
     return { ...rest, acceptsPayments: !!mpAccessTokenEnc };
   }
 
-  private async slotsFor(db: Tx, clinic: { id: string; timezone: string }, professionalId: string, ymd: string): Promise<Interval[]> {
+  /** Horários livres do dia e a duração escolhida (com o valor), se o profissional oferece durações. */
+  private async slotsFor(
+    db: Tx,
+    clinic: { id: string; timezone: string },
+    professionalId: string,
+    ymd: string,
+    minutes?: number,
+  ): Promise<{ slots: Interval[]; option: DurationOption | null }> {
     const today = zonedParts(new Date(), clinic.timezone).ymd;
     if (ymd < today || ymd > addDaysYmd(today, MAX_DAYS_AHEAD)) {
       throw new BadRequestException(`Escolha uma data entre hoje e os próximos ${MAX_DAYS_AHEAD} dias`);
@@ -178,9 +199,16 @@ export class BookingService {
 
     const professional = await db.user.findFirst({
       where: { id: professionalId, clinicId: clinic.id, active: true, role: { in: [Role.ADMIN, Role.PROFESSIONAL] } },
-      select: { availability: { select: { weekday: true, startMinute: true, endMinute: true, slotMinutes: true } } },
+      select: {
+        bookingPrice30Cents: true,
+        bookingPrice60Cents: true,
+        availability: { select: { weekday: true, startMinute: true, endMinute: true, slotMinutes: true } },
+      },
     });
     if (!professional) throw new NotFoundException('Profissional não encontrado');
+    const options = durationOptions(professional);
+    const option = options.length > 0 ? (options.find((o) => o.minutes === minutes) ?? null) : null;
+    if (options.length > 0 && !option) throw new BadRequestException('Escolha a duração do atendimento');
 
     const dayStart = zonedToUtc(ymd, 0, clinic.timezone);
     const dayEnd = zonedToUtc(addDaysYmd(ymd, 1), 0, clinic.timezone);
@@ -189,14 +217,16 @@ export class BookingService {
       select: { startsAt: true, endsAt: true },
     });
 
-    return computeSlots({
+    const slots = computeSlots({
       ymd,
       timeZone: clinic.timezone,
       availability: professional.availability,
       busy: busy.map((b) => ({ start: b.startsAt, end: b.endsAt })),
       now: new Date(),
       minLeadMinutes: MIN_LEAD_MINUTES,
+      durationMinutes: option?.minutes,
     });
+    return { slots, option };
   }
 
   /**

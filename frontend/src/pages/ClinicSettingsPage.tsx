@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select } from '@/components/ui/Field';
 import { Badge, Card, PageHeader } from '@/components/ui/misc';
 import { AvailabilityEditor } from '@/features/availability/AvailabilityEditor';
+import { BookingOptionsEditor } from '@/features/booking/BookingOptionsEditor';
 import { PaymentSettingsCard } from '@/features/payments/PaymentSettingsCard';
 import { api, ApiError } from '@/lib/api';
 import { queryKeys, useClinic, useTeam } from '@/lib/queries';
@@ -126,6 +127,7 @@ export function ClinicSettingsPage() {
               </a>
             </div>
           )}
+          <BookingOptionsEditor />
         </Section>
 
         <PaymentSettingsCard />

@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { clsx } from 'clsx';
-import { ArrowLeft, CalendarCheck, CreditCard, MessageCircle, Stethoscope } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, Clock, CreditCard, MessageCircle, Stethoscope } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -12,9 +12,11 @@ import { Spinner } from '@/components/ui/Spinner';
 import { buildBookingNotice, saveBookingNotice, type BookingNotice } from '@/features/booking/notice';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
-import type { BookingConfirmation, PublicClinic } from '@/types';
+import type { BookingConfirmation, DurationOption, PublicClinic } from '@/types';
 
 const DAYS_SHOWN = 21;
+
+const durationLabel = (minutes: number) => (minutes === 60 ? '1 hora' : `${minutes} minutos`);
 
 /** Hoje (AAAA-MM-DD) no fuso da clínica. */
 function todayIn(timeZone: string): string {
@@ -61,6 +63,8 @@ export function PublicBookingPage() {
   });
   const clinic = clinicQuery.data;
   const [professionalId, setProfessionalId] = useState('');
+  // Duração escolhida (30 ou 60 min), quando o profissional tem valores definidos.
+  const [minutes, setMinutes] = useState<DurationOption['minutes'] | null>(null);
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
   const [done, setDone] = useState<Confirmation | null>(null);
@@ -80,10 +84,14 @@ export function PublicBookingPage() {
     return Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i));
   }, [clinic]);
 
+  const professional = clinic?.professionals.find((p) => p.id === professionalId);
+  const durations = professional?.durations ?? [];
+  const option = durations.find((d) => d.minutes === minutes) ?? null;
   const slotsQuery = useQuery({
-    queryKey: ['public', slug, 'slots', professionalId, date],
-    queryFn: () => api.get<string[]>(`/public/booking/${encodeURIComponent(slug)}/slots`, { professionalId, date }),
-    enabled: !!professionalId && !!date,
+    queryKey: ['public', slug, 'slots', professionalId, date, option?.minutes ?? null],
+    queryFn: () =>
+      api.get<string[]>(`/public/booking/${encodeURIComponent(slug)}/slots`, { professionalId, date, ...(option && { minutes: String(option.minutes) }) }),
+    enabled: !!professionalId && !!date && (durations.length === 0 || !!option),
   });
 
   const timeFmt = clinic ? new Intl.DateTimeFormat('pt-BR', { timeZone: clinic.timezone, hour: '2-digit', minute: '2-digit' }) : null;
@@ -130,7 +138,9 @@ export function PublicBookingPage() {
     );
   }
 
-  const professional = clinic.professionals.find((p) => p.id === professionalId);
+  // Com a escolha de duração, os passos seguintes andam um número.
+  const offset = durations.length > 1 ? 1 : 0;
+  const summary = professional ? [professional.name, option && `${durationLabel(option.minutes)} · ${formatMoney(option.priceCents)}`].filter(Boolean).join(' · ') : '';
 
   return (
     <Shell title={clinic.name} subtitle="Agende seu atendimento em poucos passos.">
@@ -146,6 +156,8 @@ export function PublicBookingPage() {
                   type="button"
                   onClick={() => {
                     setProfessionalId(p.id);
+                    // Uma duração só: já vem escolhida.
+                    setMinutes(p.durations.length === 1 ? p.durations[0].minutes : null);
                     setDate(days[0] ?? '');
                     setSlot('');
                   }}
@@ -153,20 +165,49 @@ export function PublicBookingPage() {
                 >
                   <p className="font-medium text-slate-900">{p.name}</p>
                   {p.specialty && <p className="text-sm text-slate-500">{p.specialty}</p>}
-                  {p.priceCents && <p className="mt-1 text-sm font-medium text-slate-700">Consulta: {formatMoney(p.priceCents)}</p>}
+                  {p.durations.length > 0 && (
+                    <p className="mt-1 text-sm font-medium text-slate-700">{p.durations.map((d) => `${durationLabel(d.minutes)}: ${formatMoney(d.priceCents)}`).join(' · ')}</p>
+                  )}
                 </button>
               ))}
             </div>
           )}
         </Step>
+      ) : durations.length > 1 && !option ? (
+        <Step title="2. Escolha a duração do atendimento" back={() => setProfessionalId('')} detail={professional.name}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {durations.map((d) => (
+              <button
+                key={d.minutes}
+                type="button"
+                onClick={() => {
+                  setMinutes(d.minutes);
+                  setSlot('');
+                }}
+                className="flex items-center gap-3 rounded-xl border border-slate-200 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50"
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700">
+                  <Clock className="size-5" />
+                </span>
+                <span>
+                  <span className="block font-medium text-slate-900">{durationLabel(d.minutes)}</span>
+                  <span className="block text-sm text-slate-600">{formatMoney(d.priceCents)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Step>
       ) : !slot ? (
         <Step
-          title="2. Escolha o dia e o horário"
+          title={`${2 + offset}. Escolha o dia e o horário`}
           back={() => {
-            setProfessionalId('');
-            setDate('');
+            if (offset) setMinutes(null);
+            else {
+              setProfessionalId('');
+              setDate('');
+            }
           }}
-          detail={professional.name}
+          detail={summary}
         >
           <div className="-mx-1 mb-5 flex snap-x gap-2 overflow-x-auto px-1 pb-2">
             {days.map((d) => {
@@ -208,19 +249,20 @@ export function PublicBookingPage() {
           )}
         </Step>
       ) : (
-        <Step title="3. Seus dados" back={() => setSlot('')} detail={`${professional.name} · ${fullFmt?.format(new Date(slot))}`}>
+        <Step title={`${3 + offset}. Seus dados`} back={() => setSlot('')} detail={`${summary} · ${fullFmt?.format(new Date(slot))}`}>
           <BookingForm
             slug={slug}
             professionalId={professionalId}
             startsAt={slot}
+            minutes={option?.minutes ?? null}
             // Pagamento na hora só com valor definido e o Mercado Pago da clínica conectado.
-            payablePrice={clinic.acceptsPayments ? professional.priceCents : null}
+            payablePrice={clinic.acceptsPayments ? (option?.priceCents ?? null) : null}
             onBooked={(result, patientName) => {
               const notice = buildBookingNotice({
                 phone: result.professionalWhatsapp,
                 professionalName: result.professionalName,
                 patientName,
-                when: fullFmt?.format(new Date(result.startsAt)) ?? '',
+                when: `${fullFmt?.format(new Date(result.startsAt)) ?? ''}${option ? ` (${durationLabel(option.minutes)})` : ''}`,
               });
               if (result.paymentToken) {
                 // Vai pagar: o aviso pelo WhatsApp acontece na volta do pagamento.
@@ -243,6 +285,7 @@ function BookingForm({
   slug,
   professionalId,
   startsAt,
+  minutes,
   payablePrice,
   onBooked,
   onSlotTaken,
@@ -250,6 +293,7 @@ function BookingForm({
   slug: string;
   professionalId: string;
   startsAt: string;
+  minutes: number | null;
   payablePrice: number | null;
   onBooked: (c: BookingConfirmation, patientName: string) => void;
   onSlotTaken: () => void;
@@ -268,7 +312,7 @@ function BookingForm({
 
   const mutation = useMutation({
     mutationFn: ({ data, payNow }: { data: FormData; payNow: boolean }) =>
-      api.post<BookingConfirmation>(`/public/booking/${encodeURIComponent(slug)}/appointments`, { ...data, professionalId, startsAt, payNow }),
+      api.post<BookingConfirmation>(`/public/booking/${encodeURIComponent(slug)}/appointments`, { ...data, professionalId, startsAt, payNow, ...(minutes && { minutes }) }),
     onSuccess: (result, { data }) => onBooked(result, data.name),
     onError: (e) => {
       setAskPayment(null);

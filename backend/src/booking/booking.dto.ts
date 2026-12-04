@@ -1,4 +1,5 @@
-import { Equals, IsBoolean, IsDateString, IsEmail, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { Equals, IsBoolean, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
 import { NormalizeEmail, OnlyDigits, Trim } from '../common/validation';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -9,6 +10,12 @@ export class SlotsQuery {
 
   @Matches(YMD, { message: 'Data inválida' })
   date: string;
+
+  /** Duração escolhida (30 ou 60 minutos), quando o profissional tem valores definidos. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([30, 60], { message: 'Duração inválida' })
+  minutes?: number;
 }
 
 export class CreateBookingDto {
@@ -17,6 +24,10 @@ export class CreateBookingDto {
 
   @IsDateString({ strict: true })
   startsAt: string;
+
+  @IsOptional()
+  @IsIn([30, 60], { message: 'Duração inválida' })
+  minutes?: number;
 
   @Trim()
   @IsString()

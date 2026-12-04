@@ -32,6 +32,7 @@ export const queryKeys = {
   googleStatus: ['google', 'status'] as const,
   profile: (userId: string) => ['profile', userId] as const,
   paymentSettings: ['clinic', 'payments'] as const,
+  bookingOptions: ['clinic', 'booking-options'] as const,
 };
 
 /** Dados profissionais de quem assina os documentos. */

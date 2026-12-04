@@ -1,12 +1,12 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { Env } from '../config/env';
 import { DemoService } from '../demo/demo.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { UpdateClinicDto } from './clinic.dto';
+import { UpdateBookingOptionsDto, UpdateClinicDto } from './clinic.dto';
 
 /** Endereços que não podem virar página de clínica. */
 const RESERVED_SLUGS = new Set(['admin', 'api', 'login', 'cadastro', 'agendar', 'app', 'www', 'suporte']);
@@ -21,6 +21,26 @@ const clinicSelect = {
 } satisfies Prisma.ClinicSelect;
 
 export type ClinicView = Prisma.ClinicGetPayload<{ select: typeof clinicSelect }> & { whatsappConfigured: boolean };
+
+/** Valores (30 min e 1 hora) e WhatsApp de cada profissional no agendamento online. */
+export interface BookingOptionsView {
+  id: string;
+  name: string;
+  price30Cents: number | null;
+  price60Cents: number | null;
+  whatsappPhone: string | null;
+}
+
+const bookingOptionsSelect = { id: true, name: true, bookingPrice30Cents: true, bookingPrice60Cents: true, whatsappPhone: true } satisfies Prisma.UserSelect;
+type BookingOptionsRow = Prisma.UserGetPayload<{ select: typeof bookingOptionsSelect }>;
+const toBookingOptions = (u: BookingOptionsRow): BookingOptionsView => ({
+  id: u.id,
+  name: u.name,
+  price30Cents: u.bookingPrice30Cents,
+  price60Cents: u.bookingPrice60Cents,
+  whatsappPhone: u.whatsappPhone,
+});
+const PROFESSIONAL_ROLES = [Role.ADMIN, Role.PROFESSIONAL];
 
 @Injectable()
 export class ClinicService {
@@ -69,5 +89,33 @@ export class ClinicService {
     }
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'Clinic', entityId: actor.clinicId });
     return this.get(actor);
+  }
+
+  // ---------- agendamento online: valores e WhatsApp por profissional ----------
+
+  async listBookingOptions(actor: AuthUser): Promise<BookingOptionsView[]> {
+    const users = await this.prisma.user.findMany({
+      where: { clinicId: actor.clinicId, active: true, role: { in: PROFESSIONAL_ROLES } },
+      select: bookingOptionsSelect,
+      orderBy: { name: 'asc' },
+    });
+    return users.map(toBookingOptions);
+  }
+
+  async updateBookingOptions(actor: AuthUser, userId: string, dto: UpdateBookingOptionsDto): Promise<BookingOptionsView> {
+    const current = await this.prisma.user.findFirst({
+      where: { id: userId, clinicId: actor.clinicId, active: true, role: { in: PROFESSIONAL_ROLES } },
+      select: bookingOptionsSelect,
+    });
+    if (!current) throw new NotFoundException('Profissional não encontrado');
+    const data = { bookingPrice30Cents: dto.price30Cents, bookingPrice60Cents: dto.price60Cents, whatsappPhone: dto.whatsappPhone };
+    // Aparecem para quem visita a página pública: na demo, ficam como estão.
+    const changed = (Object.keys(data) as (keyof typeof data)[]).some((k) => data[k] !== current[k]);
+    if (changed && (await this.demo.isDemoClinic(actor.clinicId))) {
+      throw new ForbiddenException('Na conta de demonstração os valores e o WhatsApp do agendamento online não podem ser alterados.');
+    }
+    const updated = await this.prisma.user.update({ where: { id: userId }, data, select: bookingOptionsSelect });
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE_BOOKING_OPTIONS', entity: 'User', entityId: userId });
+    return toBookingOptions(updated);
   }
 }

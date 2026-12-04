@@ -20,7 +20,7 @@ export class BookingController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get('slots')
   slots(@Param('slug', SlugPipe) slug: string, @Query() query: SlotsQuery): Promise<string[]> {
-    return this.booking.getSlots(slug, query.professionalId, query.date);
+    return this.booking.getSlots(slug, query.professionalId, query.date, query.minutes);
   }
 
   @Throttle({ default: { limit: 5, ttl: 60 * 60_000 } })
