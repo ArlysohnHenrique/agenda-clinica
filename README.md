@@ -300,13 +300,6 @@ O `package-lock.json` (backend e frontend) e a pasta `backend/prisma/migrations`
 
 Em produção, configure no painel da hospedagem todas as variáveis do `.env.example`, com valores próprios, e faça **backup diário do banco**. Guarde a `RECORDS_ENCRYPTION_KEY` fora do servidor também, porque sem ela o backup do prontuário não pode ser lido.
 
-## Próximos passos possíveis
-
-1. **Confirmação pelo paciente** por resposta no WhatsApp (exige receber mensagens da Meta por webhook).
-2. **Sincronização de mão dupla com o Google Agenda** (exige criar um app OAuth no Google Cloud).
-3. **Emissão de nota fiscal de serviço** (depende da prefeitura e de um provedor de NFS-e).
-4. **Assinatura digital** do prontuário com certificado ICP-Brasil.
-5. **Autenticação em dois fatores** para administradores.
 
 ## Licença
 
