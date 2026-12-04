@@ -151,10 +151,20 @@ export function PaymentSettingsCard() {
               <span>
                 Conectado como <span className="font-medium">{settings.accountName ?? 'conta do Mercado Pago'}</span>
                 {settings.connectedVia === 'oauth' && <span className="block text-xs text-slate-500">Renovação automática da conexão</span>}
+                {settings.connectedVia === 'manual' && settings.oauthAvailable && (
+                  <span className="block text-xs text-slate-500">Pelo Access Token. Conecte pelo botão para não precisar copiar credenciais.</span>
+                )}
               </span>
-              <Button type="button" variant="secondary" loading={disconnect.isPending} onClick={() => disconnect.mutate()}>
-                Desconectar
-              </Button>
+              <span className="flex flex-wrap gap-2">
+                {settings.oauthAvailable && settings.connectedVia === 'manual' && (
+                  <Button type="button" loading={connect.isPending} onClick={() => connect.mutate()}>
+                    Conectar com Mercado Pago
+                  </Button>
+                )}
+                <Button type="button" variant="secondary" loading={disconnect.isPending} onClick={() => disconnect.mutate()}>
+                  Desconectar
+                </Button>
+              </span>
             </div>
           ) : (
             settings.oauthAvailable && (
