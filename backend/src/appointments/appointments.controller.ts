@@ -2,8 +2,8 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from 
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser } from '../common/decorators';
-import { CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, UpdateAppointmentDto } from './appointments.dto';
-import { AppointmentsService, AppointmentView, SeriesResult } from './appointments.service';
+import { AppointmentsSummaryQuery, CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, UpdateAppointmentDto } from './appointments.dto';
+import { AppointmentsService, AppointmentsSummary, AppointmentView, SeriesResult } from './appointments.service';
 
 @Controller('appointments')
 export class AppointmentsController {
@@ -12,6 +12,12 @@ export class AppointmentsController {
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() query: ListAppointmentsQuery): Promise<AppointmentView[]> {
     return this.appointments.list(user, query);
+  }
+
+  /** Números da tela Início (hoje, um mês ou desde sempre). */
+  @Get('summary')
+  summary(@CurrentUser() user: AuthUser, @Query() query: AppointmentsSummaryQuery): Promise<AppointmentsSummary> {
+    return this.appointments.summary(user, query);
   }
 
   @Get('by-patient/:patientId')

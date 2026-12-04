@@ -7,13 +7,25 @@ import { assertNoOverlap, FREE_SLOT_STATUSES, hasOverlap, serializable, Tx } fro
 import { addDaysYmd, addMonthsYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { AppointmentSnapshot, GoogleService } from '../google/google.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, RepeatFrequency, UpdateAppointmentDto } from './appointments.dto';
+import { AppointmentsSummaryQuery, CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, RepeatFrequency, UpdateAppointmentDto } from './appointments.dto';
 
 const MAX_RANGE_DAYS = 62;
 const MAX_DURATION_MINUTES = 12 * 60;
 const MAX_MONTHLY_REPEATS = 24;
 /** Atendimentos de uma série que "Cancelar esta e as próximas" alcança. */
 const OPEN_STATUSES: AppointmentStatus[] = [AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED];
+
+/** Números da tela Início num período (ou desde sempre). */
+export interface AppointmentsSummary {
+  /** Atendimentos que valem (sem cancelados e faltas). */
+  appointments: number;
+  confirmed: number;
+  completed: number;
+  canceled: number;
+  rescheduled: number;
+  /** No período: pacientes diferentes atendidos ou marcados. Desde sempre: pacientes ativos do cadastro. */
+  patients: number;
+}
 
 export interface SeriesResult {
   created: AppointmentView[];
@@ -88,6 +100,38 @@ export class AppointmentsService {
       select: appointmentSelect,
       orderBy: { startsAt: 'asc' },
     });
+  }
+
+  /** Números da tela Início: do período (atendimentos que começam nele) ou desde sempre. */
+  async summary(actor: AuthUser, query: AppointmentsSummaryQuery): Promise<AppointmentsSummary> {
+    if (!query.from !== !query.to) throw new BadRequestException('Informe o início e o fim do período');
+    const from = query.from ? new Date(query.from) : null;
+    const to = query.to ? new Date(query.to) : null;
+    if (from && to && to <= from) throw new BadRequestException('Período inválido');
+
+    const where: Prisma.AppointmentWhereInput = {
+      clinicId: actor.clinicId,
+      // Profissionais veem apenas os números da própria agenda.
+      ...(actor.role === Role.PROFESSIONAL && { professionalId: actor.id }),
+      ...(from && to && { startsAt: { gte: from, lt: to } }),
+    };
+    const notCanceled = { status: { notIn: [AppointmentStatus.CANCELED, AppointmentStatus.NO_SHOW] } };
+    const [byStatus, rescheduled, patients] = await Promise.all([
+      this.prisma.appointment.groupBy({ by: ['status'], where, _count: { _all: true } }),
+      this.prisma.appointment.count({ where: { ...where, rescheduledAt: { not: null } } }),
+      from
+        ? this.prisma.appointment.findMany({ where: { ...where, ...notCanceled }, distinct: ['patientId'], select: { patientId: true } }).then((r) => r.length)
+        : this.prisma.patient.count({ where: { clinicId: actor.clinicId, archivedAt: null } }),
+    ]);
+    const count = (status: AppointmentStatus) => byStatus.find((s) => s.status === status)?._count._all ?? 0;
+    return {
+      appointments: count(AppointmentStatus.SCHEDULED) + count(AppointmentStatus.CONFIRMED) + count(AppointmentStatus.COMPLETED),
+      confirmed: count(AppointmentStatus.CONFIRMED),
+      completed: count(AppointmentStatus.COMPLETED),
+      canceled: count(AppointmentStatus.CANCELED),
+      rescheduled,
+      patients,
+    };
   }
 
   /** Histórico de atendimentos de um paciente (profissional vê só os seus). */
@@ -240,8 +284,8 @@ export class AppointmentsService {
           notes: dto.notes,
           priceCents: dto.priceCents,
           paymentMethod: dto.paymentMethod,
-          // Se mudou o horário, o lembrete precisa ser enviado de novo.
-          ...(startsAt.getTime() !== current.startsAt.getTime() && { reminderSentAt: null, reminderError: null }),
+          // Se mudou o horário: é uma remarcação, e o lembrete precisa ser enviado de novo.
+          ...(startsAt.getTime() !== current.startsAt.getTime() && { reminderSentAt: null, reminderError: null, rescheduledAt: new Date() }),
         },
         select: appointmentSelect,
       });

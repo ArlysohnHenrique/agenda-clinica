@@ -228,6 +228,8 @@ model Appointment {
   notes          String?           @db.VarChar(1000)
   reminderSentAt DateTime?
   reminderError  String?           @db.VarChar(255)
+  // Última vez que o horário foi mudado (remarcação). Contado na tela Início.
+  rescheduledAt  DateTime?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 

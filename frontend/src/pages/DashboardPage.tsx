@@ -1,16 +1,40 @@
-import { addDays, format, startOfDay } from 'date-fns';
+import { useQuery } from '@tanstack/react-query';
+import { clsx } from 'clsx';
+import { addDays, addMonths, format, startOfDay, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { CalendarCheck, CalendarClock, CalendarDays, CheckCircle2, UsersRound, Video, type LucideIcon } from 'lucide-react';
+import {
+  CalendarCheck,
+  CalendarClock,
+  CalendarDays,
+  CalendarX2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  History,
+  UsersRound,
+  Video,
+  type LucideIcon,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
+import { Button } from '@/components/ui/Button';
 import { Avatar, Badge, Card, EmptyState } from '@/components/ui/misc';
 import { Spinner } from '@/components/ui/Spinner';
 import { AppointmentFormModal, type AppointmentModalState } from '@/features/agenda/AppointmentFormModal';
 import { VideoCallActions } from '@/features/agenda/VideoCallActions';
 import { formatPhone, STATUS_LABEL, STATUS_STYLE } from '@/lib/format';
 import { PaymentBadge } from '@/features/payments/PaymentActions';
-import { useAppointments, usePatients } from '@/lib/queries';
+import { api } from '@/lib/api';
+import { useAppointments } from '@/lib/queries';
+import type { AppointmentsSummary } from '@/types';
+
+type Period = 'day' | 'month' | 'all';
+const PERIODS: { value: Period; label: string }[] = [
+  { value: 'day', label: 'Hoje' },
+  { value: 'month', label: 'Mês' },
+  { value: 'all', label: 'Total' },
+];
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -28,7 +52,23 @@ export function DashboardPage() {
     from: today.toISOString(),
     to: addDays(today, 1).toISOString(),
   });
-  const { data: patients } = usePatients({ q: '', page: 1, archived: false });
+  // Números do topo: hoje, um mês (navegável) ou desde sempre.
+  const [period, setPeriod] = useState<Period>('day');
+  const [month, setMonth] = useState(() => startOfMonth(new Date()));
+  const range =
+    period === 'day'
+      ? { from: today.toISOString(), to: addDays(today, 1).toISOString() }
+      : period === 'month'
+        ? { from: month.toISOString(), to: addMonths(month, 1).toISOString() }
+        : {};
+  // Fica sob "appointments": qualquer mudança na agenda atualiza os números.
+  const { data: summary } = useQuery({
+    queryKey: ['appointments', 'summary', range],
+    queryFn: () => api.get<AppointmentsSummary>('/appointments/summary', range),
+  });
+  const monthLabel = capitalizeFirst(format(month, "MMMM 'de' yyyy", { locale: ptBR }));
+  const suffix = period === 'day' ? 'hoje' : period === 'month' ? 'no mês' : 'no total';
+  const value = (key: keyof AppointmentsSummary) => summary?.[key] ?? '—';
 
   const active = appointments.filter((a) => a.status !== 'CANCELED' && a.status !== 'NO_SHOW');
   const now = Date.now();
@@ -40,18 +80,68 @@ export function DashboardPage() {
 
   return (
     <>
-      <div className="mb-8">
-        <p className="text-sm text-slate-500">{dateLabel}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
-          {greeting()}, {firstName}
-        </h1>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-sm text-slate-500">{dateLabel}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+            {greeting()}, {firstName}
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {period === 'month' && (
+            <div className="flex items-center gap-1">
+              <Button variant="secondary" size="sm" onClick={() => setMonth((m) => addMonths(m, -1))} aria-label="Mês anterior">
+                <ChevronLeft className="size-4" />
+              </Button>
+              {/* O nome do mês abre o seletor de mês do navegador. */}
+              <label className="relative inline-flex h-9 cursor-pointer items-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                {monthLabel}
+                <input
+                  type="month"
+                  aria-label="Escolher o mês"
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                  value={format(month, 'yyyy-MM')}
+                  onChange={(e) => {
+                    const [y, m] = e.target.value.split('-').map(Number);
+                    if (y && m) setMonth(new Date(y, m - 1, 1));
+                  }}
+                  onClick={(e) => e.currentTarget.showPicker?.()}
+                />
+              </label>
+              <Button variant="secondary" size="sm" onClick={() => setMonth((m) => addMonths(m, 1))} aria-label="Próximo mês">
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          )}
+          <div className="inline-flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Período dos números">
+            {PERIODS.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                aria-pressed={period === p.value}
+                onClick={() => {
+                  setPeriod(p.value);
+                  if (p.value === 'month') setMonth(startOfMonth(new Date()));
+                }}
+                className={clsx(
+                  'rounded-lg px-3 py-1.5 text-sm font-medium transition',
+                  period === p.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900',
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      <div className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={CalendarDays} label="Atendimentos hoje" value={active.length} />
-        <StatCard icon={CheckCircle2} label="Confirmados" value={active.filter((a) => a.status === 'CONFIRMED').length} />
-        <StatCard icon={CalendarCheck} label="Já atendidos" value={active.filter((a) => a.status === 'COMPLETED').length} />
-        <StatCard icon={UsersRound} label="Pacientes ativos" value={patients?.total ?? '—'} />
+      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard icon={CalendarDays} label={`Atendimentos ${suffix}`} value={value('appointments')} />
+        <StatCard icon={CheckCircle2} label="Confirmados" value={value('confirmed')} />
+        <StatCard icon={CalendarCheck} label="Já atendidos" value={value('completed')} />
+        <StatCard icon={CalendarX2} label="Cancelados" value={value('canceled')} />
+        <StatCard icon={History} label="Remarcados" value={value('rescheduled')} />
+        <StatCard icon={UsersRound} label={period === 'all' ? 'Pacientes ativos' : `Pacientes ${suffix}`} value={value('patients')} />
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

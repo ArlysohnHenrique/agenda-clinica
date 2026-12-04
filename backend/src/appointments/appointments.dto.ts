@@ -77,3 +77,14 @@ export class ListAppointmentsQuery {
   @IsUUID('4')
   professionalId?: string;
 }
+
+/** Resumo da tela Início. Sem período: desde sempre. */
+export class AppointmentsSummaryQuery {
+  @IsOptional()
+  @IsDateString({ strict: true })
+  from?: string;
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  to?: string;
+}

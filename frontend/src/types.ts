@@ -227,3 +227,13 @@ export interface PublicPayment {
   cardCents: number;
   passFees: boolean;
 }
+
+/** Números da tela Início num período (ou desde sempre). */
+export interface AppointmentsSummary {
+  appointments: number;
+  confirmed: number;
+  completed: number;
+  canceled: number;
+  rescheduled: number;
+  patients: number;
+}
