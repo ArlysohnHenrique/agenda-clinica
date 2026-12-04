@@ -22,7 +22,7 @@ export function DocumentHeader({ profile, fallbackTitle }: { profile: Profession
     [council, profile.rqe && `RQE ${profile.rqe}`].filter(Boolean).join(' · '),
   ].filter(Boolean);
   return (
-    <div className="flex items-center gap-5">
+    <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
       {profile.logo && <img src={profile.logo} alt="" className="max-h-20 max-w-40 object-contain" />}
       <div className="min-w-0">
         <p className="text-lg font-semibold text-slate-900">{displayName(profile)}</p>
@@ -36,14 +36,27 @@ export function DocumentHeader({ profile, fallbackTitle }: { profile: Profession
   );
 }
 
+/**
+ * Marca d'água com a logo do profissional: grande, no meio da folha, com 20% de opacidade e atrás do texto.
+ * A folha (o pai) precisa de `relative isolate`. Na impressão fica `fixed`, então se repete em todas as páginas.
+ */
+export function DocumentWatermark({ profile }: { profile: ProfessionalProfile | undefined }) {
+  if (!profile?.logo) return null;
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 flex items-center justify-center print:fixed">
+      <img src={profile.logo} alt="" className="max-h-[60%] w-[70%] object-contain opacity-20" />
+    </div>
+  );
+}
+
 /** Assinatura: imagem (se houver) sobre a linha, com nome e registro. */
 export function DocumentSignature({ profile }: { profile: ProfessionalProfile | undefined }) {
   if (!profile) return null;
   const council = councilLabel(profile);
   return (
-    <div className="mx-auto w-72 text-center text-sm text-slate-700">
+    <div className="mx-auto w-full max-w-72 text-center text-sm text-slate-700">
       <div className="flex h-20 items-end justify-center">
-        {profile.signature && <img src={profile.signature} alt="" className="max-h-20 max-w-64 object-contain" />}
+        {profile.signature && <img src={profile.signature} alt="" className="max-h-20 max-w-full object-contain" />}
       </div>
       <div className="border-t border-slate-500 pt-2">
         <p className="font-medium text-slate-900">{displayName(profile)}</p>
@@ -57,5 +70,15 @@ export function DocumentSignature({ profile }: { profile: ProfessionalProfile | 
 export function DocumentFooter({ profile }: { profile: ProfessionalProfile | undefined }) {
   const parts = [profile?.docAddress, profile?.docPhone].filter(Boolean);
   if (parts.length === 0) return null;
-  return <p className="border-t border-slate-200 pt-3 text-center text-xs text-slate-500">{parts.join(' · ')}</p>;
+  // Cada parte inteira numa linha (o telefone não quebra no meio).
+  return (
+    <p className="border-t border-slate-200 pt-3 text-center text-xs text-slate-500">
+      {parts.map((part, i) => (
+        <span key={part}>
+          {i > 0 && ' · '}
+          <span className="whitespace-nowrap">{part}</span>
+        </span>
+      ))}
+    </p>
+  );
 }

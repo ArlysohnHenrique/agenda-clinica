@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
-import { councilLabel, DocumentFooter, DocumentHeader, DocumentSignature } from '@/features/documents/DocumentLetterhead';
+import { councilLabel, DocumentFooter, DocumentHeader, DocumentSignature, DocumentWatermark } from '@/features/documents/DocumentLetterhead';
 import { api, ApiError } from '@/lib/api';
 import { formatCpf } from '@/lib/format';
 import { queryKeys, usePatient, usePatientAppointments, useProfessionalProfile } from '@/lib/queries';
@@ -159,7 +159,8 @@ export function PatientDocumentPage() {
         <p className="text-xs text-slate-500">Clique no título ou no texto do documento para editar.</p>
       </div>
 
-      <article className="mx-auto flex min-h-[29.7cm] max-w-3xl flex-col rounded-2xl bg-white p-12 shadow-sm print:min-h-0 print:max-w-none print:rounded-none print:p-0 print:shadow-none">
+      <article className="relative isolate mx-auto flex min-h-[29.7cm] max-w-3xl flex-col rounded-2xl bg-white p-6 shadow-sm sm:p-12 print:min-h-0 print:max-w-none print:rounded-none print:p-0 print:shadow-none">
+        <DocumentWatermark profile={profile} />
         <header className="border-b border-slate-200 pb-6">
           <DocumentHeader profile={profile} />
         </header>

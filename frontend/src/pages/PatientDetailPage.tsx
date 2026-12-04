@@ -23,7 +23,7 @@ const TABS: { id: Tab; label: string; roles: Role[] }[] = [
   { id: 'atendimentos', label: 'Atendimentos', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
   { id: 'prontuario', label: 'Prontuário', roles: ['ADMIN', 'PROFESSIONAL'] },
   { id: 'financeiro', label: 'Financeiro', roles: ['ADMIN', 'RECEPTIONIST'] },
-  { id: 'privacidade', label: 'Privacidade (LGPD)', roles: ['ADMIN'] },
+  { id: 'privacidade', label: 'Privacidade', roles: ['ADMIN'] },
 ];
 
 export function PatientDetailPage() {
@@ -106,11 +106,12 @@ export function PatientDetailPage() {
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={clsx(
-              '-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition',
+              '-mb-px flex-1 whitespace-nowrap border-b-2 px-1.5 py-2.5 text-xs font-medium transition sm:flex-none sm:px-4 sm:text-sm',
               tab === t.id ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800',
             )}
           >
             {t.label}
+            {t.id === 'privacidade' && <span className="hidden sm:inline"> (LGPD)</span>}
           </button>
         ))}
       </div>
@@ -144,14 +145,17 @@ function AppointmentsTab({ patientId }: { patientId: string }) {
     <ul className="divide-y divide-slate-100">
       {data.map((a) => (
         <li key={a.id} className="flex items-center gap-4 py-3">
-          <span className="w-28 text-sm font-medium tabular-nums text-slate-700">{format(new Date(a.startsAt), 'dd/MM/yyyy HH:mm')}</span>
+          <span className="w-24 shrink-0 text-sm font-medium tabular-nums text-slate-700 sm:w-36">{format(new Date(a.startsAt), 'dd/MM/yyyy HH:mm')}</span>
           <span className="h-8 w-1 rounded-full" style={{ backgroundColor: a.professional.color }} />
           <span className="min-w-0 flex-1 truncate text-sm text-slate-600">
             {a.professional.name}
             {a.priceCents !== null && ` · ${formatMoney(a.priceCents)}`}
           </span>
-          <PaymentBadge appointment={a} />
-          <Badge className={STATUS_STYLE[a.status]}>{STATUS_LABEL[a.status]}</Badge>
+          {/* Situação com largura fixa: as etiquetas ficam alinhadas em coluna. No celular, uma embaixo da outra. */}
+          <span className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <PaymentBadge appointment={a} />
+            <Badge className={`min-w-24 justify-center ${STATUS_STYLE[a.status]}`}>{STATUS_LABEL[a.status]}</Badge>
+          </span>
         </li>
       ))}
     </ul>

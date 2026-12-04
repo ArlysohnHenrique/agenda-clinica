@@ -53,7 +53,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Minha conta" />
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="p-6">
           <div className="flex items-center gap-4">
             <Avatar name={user.name} color={user.color} className="size-14 text-base" />
@@ -102,13 +102,14 @@ export function SettingsPage() {
       )}
 
       {user.role !== 'RECEPTIONIST' && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <Card className="p-6">
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-5">
+          {/* Mais largo que os cartões do Google: cada faixa de horário cabe numa linha só. */}
+          <Card className="p-6 lg:col-span-3">
             <h2 className="font-semibold text-slate-900">Meus horários de atendimento</h2>
             <p className="mb-4 mt-1 text-sm text-slate-500">Usados no agendamento online da clínica.</p>
             <AvailabilityEditor userId={user.id} />
           </Card>
-          <div className="space-y-6">
+          <div className="space-y-6 lg:col-span-2">
             <GoogleConnectCard />
             <CalendarFeedCard />
           </div>

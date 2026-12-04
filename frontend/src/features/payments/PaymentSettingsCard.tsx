@@ -122,7 +122,7 @@ export function PaymentSettingsCard() {
         </div>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <div className="space-y-3 text-sm text-slate-600">
           <p>
             Envie ao paciente um link para pagar o atendimento por <strong>PIX</strong> ou <strong>cartão</strong>. Quando o pagamento é aprovado, o sistema

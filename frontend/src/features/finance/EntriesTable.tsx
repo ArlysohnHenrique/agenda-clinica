@@ -29,11 +29,11 @@ export function EntriesTable({ entries, showPatient = true }: { entries: Financi
       <table className="w-full text-left text-sm">
         <thead className="text-xs uppercase tracking-wide text-slate-500">
           <tr>
-            <th className="px-5 py-3 font-medium">Data</th>
-            <th className="px-5 py-3 font-medium">Descrição</th>
+            <th className="hidden px-5 py-3 font-medium sm:table-cell">Data</th>
+            <th className="px-3 py-3 font-medium sm:px-5">Descrição</th>
             <th className="hidden px-5 py-3 font-medium md:table-cell">Forma</th>
-            <th className="px-5 py-3 text-right font-medium">Valor</th>
-            <th className="px-5 py-3" />
+            <th className="px-3 py-3 text-right font-medium sm:px-5">Valor</th>
+            <th className="px-2 py-3 sm:px-5" />
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -41,13 +41,15 @@ export function EntriesTable({ entries, showPatient = true }: { entries: Financi
             const canceled = !!entry.canceledAt;
             return (
               <tr key={entry.id} className={clsx('hover:bg-slate-50/60', canceled && 'opacity-50')}>
-                <td className="whitespace-nowrap px-5 py-3 text-slate-600">{formatDateOnly(entry.date)}</td>
-                <td className="px-5 py-3">
+                <td className="hidden whitespace-nowrap px-5 py-3 text-slate-600 sm:table-cell">{formatDateOnly(entry.date)}</td>
+                <td className="px-3 py-3 sm:px-5">
                   <p className={clsx('font-medium text-slate-800', canceled && 'line-through')}>
                     {entry.category}
                     {showPatient && entry.patient ? ` · ${entry.patient.name}` : ''}
                   </p>
                   <p className="text-xs text-slate-500">
+                    {/* No celular a coluna Data some e a data vem aqui, para os botões caberem na tela. */}
+                    <span className="sm:hidden">{formatDateOnly(entry.date)} · </span>
                     {[entry.description, entry.professional?.name].filter(Boolean).join(' · ') || '—'}
                     {canceled && <Badge className="ml-2 bg-rose-50 text-rose-600">Cancelado</Badge>}
                   </p>
@@ -55,14 +57,14 @@ export function EntriesTable({ entries, showPatient = true }: { entries: Financi
                 <td className="hidden whitespace-nowrap px-5 py-3 text-slate-600 md:table-cell">{METHOD_LABEL[entry.method]}</td>
                 <td
                   className={clsx(
-                    'whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums',
+                    'whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums sm:px-5',
                     entry.type === 'INCOME' ? 'text-emerald-700' : 'text-rose-700',
                   )}
                 >
                   {entry.type === 'EXPENSE' ? '− ' : ''}
                   {formatMoney(entry.amountCents)}
                 </td>
-                <td className="px-5 py-3">
+                <td className="px-2 py-3 sm:px-5">
                   <div className="flex justify-end gap-1">
                     {entry.type === 'INCOME' && !canceled && (
                       <Link to={`/recibo/${entry.id}`} className="inline-flex h-9 items-center rounded-xl px-3 text-slate-600 hover:bg-slate-100" title="Recibo" aria-label="Abrir recibo">

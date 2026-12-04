@@ -47,21 +47,44 @@ export function ClinicSettingsPage() {
   return (
     <>
       <PageHeader title="Clínica" description="Dados, agendamento online, lembretes, pagamentos e horários de atendimento." />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Section title="Dados da clínica">
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              save.mutate({ name });
-            }}
-          >
-            <Input label="Nome" value={name} onChange={(e) => setName(e.target.value)} />
-            <Button type="submit" loading={save.isPending}>
-              Salvar
-            </Button>
-          </form>
-        </Section>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Coluna da esquerda: dois cartões curtos, um embaixo do outro, com a altura do cartão do agendamento online. */}
+        <div className="flex flex-col gap-6">
+          <Section title="Dados da clínica">
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save.mutate({ name });
+              }}
+            >
+              <Input label="Nome" value={name} onChange={(e) => setName(e.target.value)} />
+              <Button type="submit" loading={save.isPending}>
+                Salvar
+              </Button>
+            </form>
+          </Section>
+
+          <Section title="Lembretes por WhatsApp" badge={clinic.remindersEnabled ? 'Ativo' : 'Desativado'} active={clinic.remindersEnabled}>
+            {clinic.whatsappConfigured ? (
+              <>
+                <p className="mb-4 text-sm text-slate-500">
+                  O sistema envia um lembrete automático antes de cada atendimento, apenas para pacientes que autorizaram receber mensagens.
+                </p>
+                <Checkbox
+                  label="Enviar lembretes automáticos"
+                  checked={clinic.remindersEnabled}
+                  onChange={(e) => save.mutate({ remindersEnabled: e.target.checked })}
+                />
+              </>
+            ) : (
+              <p className="text-sm text-slate-500">
+                O envio automático ainda não foi configurado no servidor (conta da API oficial do WhatsApp da Meta, com custo por mensagem). Enquanto isso, use o
+                botão <strong>Enviar lembrete no WhatsApp</strong> em cada agendamento: ele abre o WhatsApp com a mensagem pronta, sem custo.
+              </p>
+            )}
+          </Section>
+        </div>
 
         <Section title="Agendamento online" badge={clinic.onlineBookingEnabled ? 'Ativo' : 'Desativado'} active={clinic.onlineBookingEnabled}>
           <p className="mb-4 text-sm text-slate-500">Uma página onde o paciente escolhe o profissional e um horário livre, sem precisar ligar.</p>
@@ -105,33 +128,13 @@ export function ClinicSettingsPage() {
           )}
         </Section>
 
-        <Section title="Lembretes por WhatsApp" badge={clinic.remindersEnabled ? 'Ativo' : 'Desativado'} active={clinic.remindersEnabled}>
-          {clinic.whatsappConfigured ? (
-            <>
-              <p className="mb-4 text-sm text-slate-500">
-                O sistema envia um lembrete automático antes de cada atendimento, apenas para pacientes que autorizaram receber mensagens.
-              </p>
-              <Checkbox
-                label="Enviar lembretes automáticos"
-                checked={clinic.remindersEnabled}
-                onChange={(e) => save.mutate({ remindersEnabled: e.target.checked })}
-              />
-            </>
-          ) : (
-            <p className="text-sm text-slate-500">
-              O envio automático ainda não foi configurado no servidor (conta da API oficial do WhatsApp da Meta, com custo por mensagem). Enquanto isso, use o
-              botão <strong>Enviar lembrete no WhatsApp</strong> em cada agendamento: ele abre o WhatsApp com a mensagem pronta, sem custo.
-            </p>
-          )}
-        </Section>
-
         <PaymentSettingsCard />
 
-        <Section title="Horários de atendimento">
+        <Section title="Horários de atendimento" className="lg:col-span-2">
           <p className="mb-4 text-sm text-slate-500">Definem os horários oferecidos no agendamento online.</p>
           {professionals.length > 0 ? (
             <>
-              <Select label="Profissional" value={professionalId} onChange={(e) => setProfessionalId(e.target.value)} containerClassName="mb-4">
+              <Select label="Profissional" value={professionalId} onChange={(e) => setProfessionalId(e.target.value)} containerClassName="mb-4 max-w-sm">
                 {professionals.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -149,9 +152,9 @@ export function ClinicSettingsPage() {
   );
 }
 
-function Section({ title, badge, active, children }: { title: string; badge?: string; active?: boolean; children: ReactNode }) {
+function Section({ title, badge, active, className, children }: { title: string; badge?: string; active?: boolean; className?: string; children: ReactNode }) {
   return (
-    <Card className="p-6">
+    <Card className={`p-6 ${className ?? ''}`}>
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="font-semibold text-slate-900">{title}</h2>
         {badge && <Badge className={active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}>{badge}</Badge>}

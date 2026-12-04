@@ -35,12 +35,13 @@ export function DashboardPage() {
   const next = active.find((a) => new Date(a.startsAt).getTime() >= now && a.status !== 'COMPLETED');
 
   const firstName = user?.name.split(' ')[0] ?? '';
-  const dateLabel = format(today, "EEEE, d 'de' MMMM", { locale: ptBR });
+  // "Quinta-feira, 3 de dezembro" (o CSS capitalize deixaria "Quinta-Feira, 3 De Dezembro").
+  const dateLabel = capitalizeFirst(format(today, "EEEE, d 'de' MMMM", { locale: ptBR }));
 
   return (
     <>
       <div className="mb-8">
-        <p className="text-sm capitalize text-slate-500">{dateLabel}</p>
+        <p className="text-sm text-slate-500">{dateLabel}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
           {greeting()}, {firstName}
         </h1>
@@ -53,8 +54,8 @@ export function DashboardPage() {
         <StatCard icon={UsersRound} label="Pacientes ativos" value={patients?.total ?? '—'} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card className="min-w-0 lg:col-span-2">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
             <h2 className="font-semibold text-slate-900">Agenda de hoje</h2>
             <Link to="/agenda" className="text-sm font-medium text-brand-700 hover:underline">
@@ -81,11 +82,15 @@ export function DashboardPage() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-slate-800">{appointment.patient.name}</span>
                       <span className="block truncate text-xs text-slate-500">
-                        {appointment.professional.name} · {formatPhone(appointment.patient.phone)}
+                        {appointment.professional.name}
+                        {appointment.patient.phone && ` · ${formatPhone(appointment.patient.phone)}`}
                       </span>
                     </span>
-                    <PaymentBadge appointment={appointment} />
-                    <Badge className={STATUS_STYLE[appointment.status]}>{STATUS_LABEL[appointment.status]}</Badge>
+                    {/* No celular, as etiquetas ficam uma embaixo da outra para caber na tela. */}
+                    <span className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+                      <PaymentBadge appointment={appointment} />
+                      <Badge className={`min-w-24 justify-center ${STATUS_STYLE[appointment.status]}`}>{STATUS_LABEL[appointment.status]}</Badge>
+                    </span>
                   </button>
                 </li>
               ))}
@@ -140,4 +145,8 @@ function StatCard({ icon: Icon, label, value }: { icon: LucideIcon; label: strin
       <p className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-slate-900">{value}</p>
     </Card>
   );
+}
+
+function capitalizeFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -87,7 +87,7 @@ function SummaryBlock({ summary }: { summary: MonthlySummary }) {
         <Stat icon={TrendingDown} label="Saídas" value={formatMoney(summary.expenseCents)} tone="text-rose-700" />
         <Stat icon={Wallet} label="Saldo" value={formatMoney(summary.balanceCents)} tone={summary.balanceCents < 0 ? 'text-rose-700' : 'text-slate-900'} />
       </div>
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Breakdown title="Recebido por forma de pagamento" rows={summary.incomeByMethod.map((r) => ({ label: METHOD_LABEL[r.method], cents: r.cents }))} />
         <Breakdown title="Recebido por profissional" rows={summary.incomeByProfessional.map((r) => ({ label: r.name, cents: r.cents }))} />
         <Card className="p-5">

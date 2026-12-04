@@ -72,7 +72,7 @@ export function PatientPicker({ value, onChange, error }: Props) {
                 className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm hover:bg-slate-50"
               >
                 <span className="font-medium text-slate-800">{patient.name}</span>
-                <span className="text-xs text-slate-500">{formatPhone(patient.phone)}</span>
+                {patient.phone && <span className="text-xs text-slate-500">{formatPhone(patient.phone)}</span>}
               </button>
             </li>
           ))

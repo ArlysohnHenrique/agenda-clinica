@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
-import { DocumentFooter, DocumentHeader, DocumentSignature } from '@/features/documents/DocumentLetterhead';
+import { DocumentFooter, DocumentHeader, DocumentSignature, DocumentWatermark } from '@/features/documents/DocumentLetterhead';
 import { Spinner } from '@/components/ui/Spinner';
 import { api } from '@/lib/api';
 import { formatCpf, formatDateOnly, formatMoney, METHOD_LABEL } from '@/lib/format';
@@ -45,8 +45,9 @@ export function ReceiptPage() {
         </Button>
       </div>
 
-      <article className="mx-auto max-w-2xl rounded-2xl bg-white p-10 shadow-sm print:max-w-none print:rounded-none print:shadow-none">
-        <header className="flex items-start justify-between gap-6 border-b border-slate-200 pb-6">
+      <article className="relative isolate mx-auto max-w-2xl rounded-2xl bg-white p-6 shadow-sm sm:p-10 print:max-w-none print:rounded-none print:shadow-none">
+        <DocumentWatermark profile={profile} />
+        <header className="flex flex-col gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
           <div>
             {profile && (
               <div className="mb-4">
@@ -56,7 +57,7 @@ export function ReceiptPage() {
             <p className="text-xs uppercase tracking-wide text-slate-500">Recibo</p>
             <h1 className="mt-1 text-xl font-semibold text-slate-900">{clinicName}</h1>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right">
             <p className="text-xs text-slate-500">Valor</p>
             <p className="text-2xl font-semibold tabular-nums text-slate-900">{formatMoney(entry.amountCents)}</p>
           </div>
@@ -70,7 +71,7 @@ export function ReceiptPage() {
           {entry.description && <> ({entry.description})</>}, paga via {METHOD_LABEL[entry.method].toLowerCase()} em {formatDateOnly(entry.date)}.
         </p>
 
-        <div className="mt-20 grid grid-cols-2 gap-10 text-sm text-slate-500">
+        <div className="mt-16 grid grid-cols-1 items-end gap-10 text-sm text-slate-500 sm:mt-20 sm:grid-cols-2">
           <p>Data: {formatDateOnly(entry.date)}</p>
           {profile ? (
             <DocumentSignature profile={profile} />

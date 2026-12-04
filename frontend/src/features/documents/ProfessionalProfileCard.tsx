@@ -11,7 +11,7 @@ import { api, ApiError } from '@/lib/api';
 import { parseSpecialties, specialtiesError } from '@/lib/format';
 import { queryKeys, useProfessionalProfile } from '@/lib/queries';
 import type { ProfessionalProfile } from '@/types';
-import { DocumentFooter, DocumentHeader, DocumentSignature } from './DocumentLetterhead';
+import { DocumentFooter, DocumentHeader, DocumentSignature, DocumentWatermark } from './DocumentLetterhead';
 import { resizeImage } from './image';
 
 const COUNCILS = ['CRM', 'CRP', 'CRO', 'CREFITO', 'CRN', 'CRFa', 'COREN', 'CRF', 'CREF', 'CRBM'];
@@ -127,7 +127,8 @@ export function ProfessionalProfileCard({ userId }: { userId: string }) {
 
         <div>
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">Pré-visualização</p>
-          <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
+          <div className="relative isolate space-y-6 overflow-hidden rounded-xl border border-slate-200 bg-white p-6">
+            <DocumentWatermark profile={preview} />
             <div className="border-b border-slate-200 pb-4">
               <DocumentHeader profile={preview} />
             </div>

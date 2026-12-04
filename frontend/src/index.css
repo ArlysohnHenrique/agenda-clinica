@@ -16,7 +16,7 @@
 
 @layer base {
   html {
-    @apply bg-slate-50 text-slate-800 antialiased;
+    @apply bg-slate-50 text-slate-800 antialiased print:bg-white;
   }
   body {
     @apply min-h-screen font-sans;

@@ -41,7 +41,7 @@ export function RecordsPanel({ patientId }: { patientId: string }) {
   });
 
   return (
-    <div className="grid gap-6 lg:grid-cols-5">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
       <form
         className="space-y-4 lg:col-span-2"
         onSubmit={(e) => {
