@@ -95,6 +95,16 @@ export interface MessageContext {
   paymentUrl?: string;
   pixCents?: number;
   cardCents?: number;
+  /** Mensalidade: nome do mês e os dias das sessões cobradas (dd/mm). */
+  month?: string;
+  sessionDates?: string[];
+  /** Pacote: quantas sessões. */
+  packageSessions?: number;
+}
+
+/** "03/12, 10/12 e 17/12" */
+export function joinDates(dates: string[]): string {
+  return dates.length <= 1 ? (dates[0] ?? '') : `${dates.slice(0, -1).join(', ')} e ${dates[dates.length - 1]}`;
 }
 
 const OPTIONS_24H = 'Responda com o número:\n*1* - Confirmar presença\n*2* - Cancelar\n*3* - Remarcar';
@@ -124,5 +134,11 @@ export function templateValues(ctx: MessageContext, options: 'full' | 'short' = 
     values.valores =
       ctx.pixCents === ctx.cardCents ? `Valor: ${money(ctx.pixCents ?? 0)} (PIX ou cartão)` : `PIX: ${money(ctx.pixCents ?? 0)}\nCartão: ${money(ctx.cardCents ?? 0)}`;
   }
+  if (ctx.month) values.mes = ctx.month;
+  if (ctx.sessionDates?.length) {
+    const n = ctx.sessionDates.length;
+    values.sessoes = `${n} ${n === 1 ? 'sessão' : 'sessões'}: ${joinDates(ctx.sessionDates)}`;
+  }
+  if (ctx.packageSessions) values.quantidade = String(ctx.packageSessions);
   return values;
 }

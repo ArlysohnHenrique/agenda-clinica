@@ -114,6 +114,19 @@ describe('textos padrão', () => {
     expect(same).toContain('Valor: R$ 150,00 (PIX ou cartão)');
   });
 
+  it('mensalidade lista as sessões do mês; pacote diz quantas sessões', () => {
+    const charge = { ...ctx, when: undefined, paymentUrl: 'https://x.test/pagar/m', pixCents: 60000, cardCents: 60000 };
+    const [monthly] = all('MONTHLY_CHARGE', { ...charge, month: 'dezembro', sessionDates: ['03/12', '10/12', '17/12'] });
+    expect(monthly).toContain('suas sessões de dezembro com Dra. Paula');
+    expect(monthly).toContain('3 sessões: 03/12, 10/12 e 17/12');
+    expect(monthly).toContain('https://x.test/pagar/m');
+    const [one] = all('MONTHLY_CHARGE', { ...charge, month: 'dezembro', sessionDates: ['03/12'] });
+    expect(one).toContain('1 sessão: 03/12');
+    const [pkg] = all('PACKAGE_CHARGE', { ...charge, packageSessions: 4 });
+    expect(pkg).toContain('pacote de 4 sessões com Dra. Paula');
+    expect(pkg).toContain('Valor: R$ 600,00 (PIX ou cartão)');
+  });
+
   it('sem telefone da clínica, o bloco de contato some sem deixar linha vazia', () => {
     const text = all('CANCELED', { ...ctx, contactPhone: null })[0];
     expect(text).not.toContain('Para falar');

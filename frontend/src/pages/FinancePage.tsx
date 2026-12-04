@@ -8,6 +8,7 @@ import { Card, EmptyState, PageHeader } from '@/components/ui/misc';
 import { Spinner } from '@/components/ui/Spinner';
 import { EntriesTable } from '@/features/finance/EntriesTable';
 import { EntryFormModal, type EntryPreset } from '@/features/finance/EntryFormModal';
+import { ChargesCard } from '@/features/patient-billing/ChargesCard';
 import { formatMoney, METHOD_LABEL } from '@/lib/format';
 import { useEntries, useSummary } from '@/lib/queries';
 import type { MonthlySummary } from '@/types';
@@ -57,6 +58,8 @@ export function FinancePage() {
       />
 
       {isAdmin && summary && <SummaryBlock summary={summary} />}
+
+      <ChargesCard />
 
       <Card>
         <div className="border-b border-slate-100 px-5 py-4">

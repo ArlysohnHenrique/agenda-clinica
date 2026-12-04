@@ -26,9 +26,13 @@ const STALE_AFTER: Partial<Record<WaKind, number>> = {
   PAYMENT: 2 * HOUR,
   MEETING_LINK: 2 * HOUR,
   REMINDER_MANUAL: 2 * HOUR,
+  MONTHLY_CHARGE: 2 * HOUR,
+  PACKAGE_CHARGE: 2 * HOUR,
 };
 /** Mensagens que a equipe manda na hora, por um botão (não dependem das mensagens automáticas ligadas). */
-const ON_DEMAND = [WaKind.PAYMENT, WaKind.MEETING_LINK, WaKind.REMINDER_MANUAL];
+const ON_DEMAND = [WaKind.PAYMENT, WaKind.MEETING_LINK, WaKind.REMINDER_MANUAL, WaKind.MONTHLY_CHARGE, WaKind.PACKAGE_CHARGE];
+/** Cobranças: o link e os valores vêm da cobrança (Payment) na hora do envio. */
+const CHARGE_KINDS: WaKind[] = [WaKind.PAYMENT, WaKind.MONTHLY_CHARGE, WaKind.PACKAGE_CHARGE];
 type OnDemandKind = (typeof ON_DEMAND)[number];
 const isOnDemand = (kind: WaKind): kind is OnDemandKind => (ON_DEMAND as WaKind[]).includes(kind);
 const REMINDER_KINDS: WaKind[] = [WaKind.REMINDER_24H, WaKind.REMINDER_2H, WaKind.REMINDER_MANUAL];
@@ -40,6 +44,7 @@ export interface SendNowResult {
   /** Por que não foi pelo WhatsApp do sistema (a equipe envia pelo próprio WhatsApp). */
   reason?: string;
 }
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 /** Aniversário: a mensagem sai a partir das 9h no fuso da clínica. */
 const BIRTHDAY_HOUR = 9;
 
@@ -155,6 +160,60 @@ export class WaOutboxService implements OnModuleInit {
     return this.sendNow(WaKind.PAYMENT, appointmentId, paymentId);
   }
 
+  /**
+   * Cobrança da mensalidade ou do pacote: manda o link na hora (pela equipe ou pela rotina do dia da cobrança).
+   * Não depende das mensagens automáticas ligadas na clínica, mas o paciente precisa ter autorizado.
+   */
+  async sendCharge(paymentId: string): Promise<SendNowResult> {
+    if (!this.active) return { sent: false, reason: 'O WhatsApp do sistema não está ligado' };
+    if (!this.connection.isOpen) return { sent: false, reason: 'O WhatsApp do sistema está desconectado' };
+    try {
+      const now = new Date();
+      const payment = await this.prisma.payment.findUnique({
+        where: { id: paymentId },
+        select: {
+          kind: true,
+          clinicId: true,
+          patientId: true,
+          clinic: { select: { plan: true, planExpiresAt: true } },
+          patient: { select: { whatsappOptIn: true, phone: true, anonymizedAt: true, archivedAt: true } },
+        },
+      });
+      if (!payment?.patientId || !payment.patient || payment.kind === 'SESSION') return { sent: false, reason: 'Cobrança não encontrada' };
+      const blocked = this.cannotSend(payment.clinic, payment.patient, now);
+      if (blocked) return { sent: false, reason: blocked };
+      const kind = payment.kind === 'MONTHLY' ? WaKind.MONTHLY_CHARGE : WaKind.PACKAGE_CHARGE;
+      const created = await this.prisma.whatsAppMessage.create({
+        data: { clinicId: payment.clinicId, patientId: payment.patientId, paymentId, kind, dedupeKey: `${kind}:${paymentId}:${now.getTime()}` },
+        include: messageInclude,
+      });
+      return await this.sendAndReport(created);
+    } catch (error) {
+      this.logger.warn(`Falha ao enviar cobrança: ${(error as Error).message}`);
+      return { sent: false, reason: 'Não foi possível enviar pelo WhatsApp do sistema' };
+    }
+  }
+
+  /** Plano e paciente permitem mandar pelo WhatsApp do sistema? Devolve o motivo quando não. */
+  private cannotSend(
+    clinic: { plan: string; planExpiresAt: Date | null },
+    patient: { whatsappOptIn: boolean; phone: string | null; anonymizedAt: Date | null; archivedAt: Date | null },
+    now: Date,
+  ): string | null {
+    if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) {
+      return 'O plano da clínica não inclui mensagens pelo WhatsApp do sistema';
+    }
+    if (!patient.phone || patient.anonymizedAt || patient.archivedAt) return 'Paciente sem telefone';
+    if (!patient.whatsappOptIn) return 'O paciente não autorizou receber mensagens pelo WhatsApp';
+    return null;
+  }
+
+  private async sendAndReport(created: QueuedMessage): Promise<SendNowResult> {
+    await this.sendOne(created);
+    const after = await this.prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: created.id }, select: { status: true, error: true } });
+    return after.status === 'SENT' ? { sent: true } : { sent: false, reason: after.error ?? 'Não foi possível enviar' };
+  }
+
   /** Sessão online: manda o link da sala do Meet na hora. */
   sendMeetingLink(appointmentId: string): Promise<SendNowResult> {
     return this.sendNow(WaKind.MEETING_LINK, appointmentId);
@@ -188,12 +247,8 @@ export class WaOutboxService implements OnModuleInit {
         },
       });
       if (!appointment) return { sent: false, reason: 'Atendimento não encontrado' };
-      const { clinic, patient } = appointment;
-      if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) {
-        return { sent: false, reason: 'O plano da clínica não inclui mensagens pelo WhatsApp do sistema' };
-      }
-      if (!patient.phone || patient.anonymizedAt || patient.archivedAt) return { sent: false, reason: 'Paciente sem telefone' };
-      if (!patient.whatsappOptIn) return { sent: false, reason: 'O paciente não autorizou receber mensagens pelo WhatsApp' };
+      const blocked = this.cannotSend(appointment.clinic, appointment.patient, now);
+      if (blocked) return { sent: false, reason: blocked };
       if (kind !== WaKind.PAYMENT) {
         if (!OPEN.includes(appointment.status)) return { sent: false, reason: 'O atendimento não está marcado' };
         if (appointment.startsAt <= now) return { sent: false, reason: 'O horário do atendimento já passou' };
@@ -213,9 +268,7 @@ export class WaOutboxService implements OnModuleInit {
         },
         include: messageInclude,
       });
-      await this.sendOne(created);
-      const after = await this.prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: created.id }, select: { status: true, error: true } });
-      return after.status === 'SENT' ? { sent: true } : { sent: false, reason: after.error ?? 'Não foi possível enviar' };
+      return await this.sendAndReport(created);
     } catch (error) {
       this.logger.warn(`Falha ao enviar ${kind}: ${(error as Error).message}`);
       return { sent: false, reason: 'Não foi possível enviar pelo WhatsApp do sistema' };
@@ -361,8 +414,17 @@ export class WaOutboxService implements OnModuleInit {
     }
 
     let ctx = await this.withSeriesCount(message, this.context(message, now));
-    if (message.kind === 'PAYMENT') {
-      const payment = message.paymentId ? await this.prisma.payment.findUnique({ where: { id: message.paymentId } }) : null;
+    if (CHARGE_KINDS.includes(message.kind)) {
+      const payment = message.paymentId
+        ? await this.prisma.payment.findUnique({
+            where: { id: message.paymentId },
+            include: {
+              professional: { select: { name: true, docName: true, whatsappPhone: true } },
+              package: { select: { sessions: true } },
+              items: { select: { appointment: { select: { startsAt: true } } } },
+            },
+          })
+        : null;
       const reason = !payment
         ? 'Cobrança não existe mais'
         : payment.status === 'PAID'
@@ -380,6 +442,18 @@ export class WaOutboxService implements OnModuleInit {
         pixCents: payment.pixCents,
         cardCents: payment.cardCents,
       };
+      if (payment.professional) {
+        ctx.professionalName = payment.professional.docName ?? payment.professional.name;
+        ctx.contactPhone ??= payment.professional.whatsappPhone;
+      }
+      if (payment.kind === 'MONTHLY' && payment.period) {
+        ctx.month = MONTHS[Number(payment.period.slice(5, 7)) - 1];
+        ctx.sessionDates = payment.items
+          .map((i) => i.appointment.startsAt)
+          .sort((a, b) => a.getTime() - b.getTime())
+          .map((d) => describeWhen(d, message.clinic.timezone, now).date);
+      }
+      if (payment.package) ctx.packageSessions = payment.package.sessions;
     }
     const text = this.templates.render(this.templateKey(message), templateValues(ctx, message.kind === 'REMINDER_2H' ? 'short' : 'full'));
     const to = toInternationalBR(message.patient.phone ?? '');
@@ -415,6 +489,7 @@ export class WaOutboxService implements OnModuleInit {
     if (isOnDemand(m.kind)) {
       // Enviada a pedido da equipe: não depende das mensagens automáticas ligadas.
       if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
+      if (m.kind === 'MONTHLY_CHARGE' || m.kind === 'PACKAGE_CHARGE') return null;
       if (!appointment) return 'Atendimento não existe mais';
       if (m.kind === 'PAYMENT') return appointment.status === AppointmentStatus.CANCELED ? 'Atendimento cancelado' : null;
       if (!OPEN.includes(appointment.status)) return 'Atendimento não está mais marcado';

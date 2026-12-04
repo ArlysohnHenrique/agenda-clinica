@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, GoneException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
-import { AppointmentStatus, Clinic, PaymentMethod, Role } from '@prisma/client';
+import { AppointmentStatus, Clinic, PaymentKind, PaymentMethod, Prisma, Role } from '@prisma/client';
 import { hkdfSync } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
@@ -67,7 +67,13 @@ export interface PublicPaymentView {
   clinicName: string;
   professionalName: string;
   patientFirstName: string;
-  startsAt: string;
+  kind: PaymentKind;
+  /** Mensalidade ou pacote: "Mensalidade de dezembro de 2026", "Pacote de 4 sessões". */
+  title: string | null;
+  /** Cobrança de uma sessão: o horário dela. */
+  startsAt: string | null;
+  /** Mensalidade: os horários das sessões cobradas. */
+  sessions: string[];
   timezone: string;
   status: 'PENDING' | 'PAID' | 'CANCELED' | 'EXPIRED';
   pixCents: number;
@@ -295,9 +301,15 @@ export class PaymentsService {
   async createLink(actor: AuthUser, appointmentId: string, sendWhatsApp = false): Promise<PaymentLinkView> {
     const appointment = await this.prisma.appointment.findFirst({
       where: { id: appointmentId, clinicId: actor.clinicId },
-      include: { clinic: true, financialEntries: { where: { type: 'INCOME', canceledAt: null }, select: { id: true } } },
+      include: {
+        clinic: true,
+        financialEntries: { where: { type: 'INCOME', canceledAt: null }, select: { id: true } },
+        paymentItems: { where: { payment: { status: { in: ['PENDING', 'PAID'] } } }, select: { payment: { select: { period: true } } }, take: 1 },
+      },
     });
     if (!appointment) throw new NotFoundException('Agendamento não encontrado');
+    if (appointment.packageId) throw new BadRequestException('Esta sessão faz parte de um pacote: a cobrança é a do pacote, na ficha do paciente.');
+    if (appointment.paymentItems.length) throw new BadRequestException('Esta sessão já está na cobrança da mensalidade do paciente.');
     if (actor.role === Role.PROFESSIONAL && appointment.professionalId !== actor.id) {
       throw new ForbiddenException('Você só pode cobrar atendimentos da sua agenda');
     }
@@ -308,7 +320,7 @@ export class PaymentsService {
     if (appointment.status === AppointmentStatus.CANCELED) throw new BadRequestException('Atendimento cancelado.');
     if (appointment.financialEntries.length > 0) throw new BadRequestException('Este atendimento já está pago.');
 
-    const payment = (await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents, 'throw'))!;
+    const payment = (await this.upsertPayment(appointment.clinic, appointment, appointment.priceCents, 'throw'))!;
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_PAYMENT_LINK', entity: 'Appointment', entityId: appointmentId });
     const whatsapp = sendWhatsApp ? await this.whatsapp.onPaymentLink(appointmentId, payment.id) : undefined;
     if (whatsapp?.sent) {
@@ -330,8 +342,10 @@ export class PaymentsService {
   async createForOnlineBooking(clinicId: string, appointmentId: string): Promise<string | null> {
     const appointment = await this.prisma.appointment.findFirst({ where: { id: appointmentId, clinicId }, include: { clinic: true } });
     if (!appointment?.clinic.mpAccessTokenEnc || !appointment.priceCents || appointment.priceCents <= 0) return null;
+    // Sessão coberta por pacote: não há o que pagar agora.
+    if (appointment.packageId) return null;
     // Sem cobranças disponíveis hoje no plano: o paciente fica agendado e paga depois ("A receber").
-    const payment = await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents, 'skip');
+    const payment = await this.upsertPayment(appointment.clinic, appointment, appointment.priceCents, 'skip');
     if (!payment) return null;
     await this.audit.log({ clinicId, userId: null, action: 'CREATE_PAYMENT_LINK', entity: 'Appointment', entityId: appointmentId });
     return payment.token;
@@ -341,31 +355,50 @@ export class PaymentsService {
    * Reaproveita a cobrança em aberto (o link já enviado continua valendo, com o valor atualizado).
    * Cobrança nova conta no limite diário do plano: 'throw' avisa quem cobrou; 'skip' devolve null.
    */
-  private async upsertPayment(clinic: Clinic, appointmentId: string, priceCents: number, onLimit: 'throw' | 'skip') {
-    const amounts = {
-      baseCents: priceCents,
-      pixCents: clinic.paymentsPassFees ? grossUp(priceCents, clinic.pixFeeBps) : priceCents,
-      cardCents: clinic.paymentsPassFees ? grossUp(priceCents, clinic.cardFeeBps) : priceCents,
-      expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000),
-    };
+  private async upsertPayment(
+    clinic: Clinic,
+    appointment: { id: string; patientId: string; professionalId: string },
+    priceCents: number,
+    onLimit: 'throw' | 'skip',
+  ) {
+    const appointmentId = appointment.id;
+    const amounts = { baseCents: priceCents, ...chargeAmounts(clinic, priceCents) };
     const pending = await this.prisma.payment.findFirst({ where: { appointmentId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
     if (pending) return this.prisma.payment.update({ where: { id: pending.id }, data: amounts });
     if (onLimit === 'throw') await this.limits.assertCanCreatePaymentLink(clinic.id);
     else if ((await this.limits.paymentLinksLeftToday(clinic.id)) === 0) return null;
-    return this.prisma.payment.create({ data: { ...amounts, clinicId: clinic.id, appointmentId, token: randomToken(32) } });
+    return this.prisma.payment.create({
+      data: {
+        ...amounts,
+        clinicId: clinic.id,
+        appointmentId,
+        patientId: appointment.patientId,
+        professionalId: appointment.professionalId,
+        token: randomToken(32),
+      },
+    });
   }
 
   // ---------- página pública do paciente ----------
 
   async getPublic(token: string): Promise<PublicPaymentView> {
-    const payment = await this.findByToken(token);
+    let payment = await this.findByToken(token);
+    if (payment.kind === 'MONTHLY' && payment.status === 'PENDING') {
+      await this.refreshMonthly(payment.id);
+      payment = await this.findByToken(token);
+    }
     const { appointment, clinic } = payment;
     const expired = payment.status === 'PENDING' && payment.expiresAt < new Date();
+    const professional = payment.professional ?? appointment?.professional;
+    const patientName = payment.patient?.name ?? appointment?.patient.name ?? '';
     return {
       clinicName: clinic.name,
-      professionalName: appointment.professional.docName ?? appointment.professional.name,
-      patientFirstName: appointment.patient.name.split(' ')[0],
-      startsAt: appointment.startsAt.toISOString(),
+      professionalName: professional ? (professional.docName ?? professional.name) : '',
+      patientFirstName: patientName.split(' ')[0],
+      kind: payment.kind,
+      title: chargeTitle(payment),
+      startsAt: appointment?.startsAt.toISOString() ?? null,
+      sessions: payment.items.map((i) => i.appointment.startsAt.toISOString()).sort(),
       timezone: clinic.timezone,
       status: expired ? 'EXPIRED' : payment.status,
       pixCents: payment.pixCents,
@@ -376,18 +409,24 @@ export class PaymentsService {
 
   /** Paciente escolheu PIX ou cartão: cria a página do Mercado Pago com o valor dessa forma. */
   async checkout(token: string, method: 'PIX' | 'CARD'): Promise<{ url: string }> {
-    const payment = await this.findByToken(token);
-    if (payment.status === 'PAID') throw new BadRequestException('Este atendimento já está pago.');
+    let payment = await this.findByToken(token);
+    if (payment.kind === 'MONTHLY' && payment.status === 'PENDING') {
+      await this.refreshMonthly(payment.id);
+      payment = await this.findByToken(token);
+    }
+    if (payment.status === 'PAID') throw new BadRequestException('Esta cobrança já está paga.');
     if (payment.status === 'CANCELED' || payment.expiresAt < new Date()) throw new GoneException('Este link de pagamento expirou. Peça um novo à clínica.');
     const accessToken = await this.accessTokenFor(payment.clinic);
     if (!accessToken) throw new ServiceUnavailableException('A clínica não está recebendo pagamentos online no momento.');
 
     const publicApi = this.config.get('PUBLIC_API_URL', { infer: true });
     const frontend = this.config.get('FRONTEND_URL', { infer: true });
-    const when = zonedParts(payment.appointment.startsAt, payment.clinic.timezone).ymd.split('-').reverse().join('/');
+    const title = payment.appointment
+      ? `Atendimento ${zonedParts(payment.appointment.startsAt, payment.clinic.timezone).ymd.split('-').reverse().join('/')}`
+      : (chargeTitle(payment) ?? 'Sessões');
     try {
       const url = await createPreference(this.fetchFn, accessToken, {
-        title: `Atendimento ${when} - ${payment.clinic.name}`.slice(0, 250),
+        title: `${title} - ${payment.clinic.name}`.slice(0, 250),
         amountCents: method === 'PIX' ? payment.pixCents : payment.cardCents,
         method,
         externalReference: payment.id,
@@ -400,6 +439,29 @@ export class PaymentsService {
       this.logger.warn(`Falha ao criar pagamento no Mercado Pago: ${(error as Error).message}`);
       throw new ServiceUnavailableException('Não foi possível abrir o pagamento agora. Tente de novo em instantes.');
     }
+  }
+
+  /**
+   * Mensalidade em aberto: sessões canceladas depois da cobrança saem dela (e o valor diminui).
+   * Sem nenhuma sessão, a cobrança é cancelada.
+   */
+  async refreshMonthly(paymentId: string): Promise<void> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { clinic: true, items: { include: { appointment: { select: { status: true } } } } },
+    });
+    if (!payment || payment.kind !== 'MONTHLY' || payment.status !== 'PENDING') return;
+    const gone = payment.items.filter((i) => i.appointment.status === AppointmentStatus.CANCELED);
+    if (!gone.length) return;
+    const kept = payment.items.filter((i) => i.appointment.status !== AppointmentStatus.CANCELED);
+    const baseCents = kept.reduce((sum, i) => sum + i.amountCents, 0);
+    await this.prisma.$transaction([
+      this.prisma.paymentItem.deleteMany({ where: { paymentId, appointmentId: { in: gone.map((i) => i.appointmentId) } } }),
+      this.prisma.payment.update({
+        where: { id: paymentId },
+        data: kept.length ? { baseCents, ...chargeAmounts(payment.clinic, baseCents) } : { status: 'CANCELED' },
+      }),
+    ]);
   }
 
   // ---------- aviso do Mercado Pago ----------
@@ -430,10 +492,7 @@ export class PaymentsService {
     const mp = await getPayment(this.fetchFn, accessToken, input.dataId);
     if (mp.status !== 'approved' || !mp.external_reference) return;
 
-    const payment = await this.prisma.payment.findFirst({
-      where: { id: mp.external_reference, clinicId: clinic.id },
-      include: { appointment: true },
-    });
+    const payment = await this.prisma.payment.findFirst({ where: { id: mp.external_reference, clinicId: clinic.id } });
     if (!payment) return;
 
     const paidCents = Math.round(mp.transaction_amount * 100);
@@ -443,65 +502,151 @@ export class PaymentsService {
       return;
     }
     const feeCents = Math.round((mp.fee_details ?? []).reduce((sum, f) => sum + (f.amount ?? 0), 0) * 100);
-    const method = methodFrom(mp.payment_type_id);
-    const today = zonedParts(new Date(), clinic.timezone).ymd;
+    await this.settle(payment.id, { paidCents, feeCents, method: methodFrom(mp.payment_type_id), mpPaymentId: String(mp.id), via: 'Mercado Pago' });
+  }
+
+  /**
+   * Dá baixa numa cobrança (pelo aviso do Mercado Pago ou registrada pela equipe): cobrança paga e receita no financeiro.
+   * Sessão: uma receita ligada ao atendimento. Mensalidade: uma receita por sessão (cada uma fica "Paga").
+   * Pacote: uma receita do pacote, que passa a cobrir as sessões dele. Devolve false se já estava paga.
+   */
+  async settle(
+    paymentId: string,
+    data: { paidCents: number; feeCents: number; method: PaymentMethod; mpPaymentId?: string; via: string; actorId?: string },
+  ): Promise<boolean> {
+    const payment = await this.prisma.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      include: {
+        clinic: { select: { timezone: true } },
+        appointment: { select: { id: true, patientId: true, professionalId: true } },
+        items: { include: { appointment: { select: { id: true, professionalId: true } } }, orderBy: { appointment: { startsAt: 'asc' } } },
+        package: { select: { id: true, sessions: true } },
+      },
+    });
+    const today = zonedParts(new Date(), payment.clinic.timezone).ymd;
     const date = new Date(`${today}T00:00:00.000Z`);
-    const { appointment } = payment;
+    const { paidCents, feeCents, method } = data;
+    const responsible = payment.professionalId ?? payment.appointment?.professionalId ?? payment.items[0]?.appointment.professionalId;
+    if (!responsible) throw new BadRequestException('Cobrança sem profissional');
+    const base = { clinicId: payment.clinicId, type: 'INCOME' as const, method, date, patientId: payment.patientId ?? payment.appointment?.patientId };
+    const title = chargeTitle(payment);
+
+    const incomes: Prisma.FinancialEntryCreateManyInput[] = [];
+    if (payment.kind === 'MONTHLY') {
+      // O valor pago (com a taxa repassada, se houver) é dividido entre as sessões na proporção de cada uma.
+      let left = paidCents;
+      payment.items.forEach((item, index) => {
+        const last = index === payment.items.length - 1;
+        const share = last ? left : Math.round((paidCents * item.amountCents) / Math.max(payment.baseCents, 1));
+        left -= share;
+        incomes.push({
+          ...base,
+          amountCents: share,
+          category: 'Sessão',
+          description: `${title} (${data.via})`.slice(0, 255),
+          appointmentId: item.appointment.id,
+          professionalId: item.appointment.professionalId,
+          createdById: data.actorId ?? item.appointment.professionalId,
+        });
+      });
+    } else if (payment.kind === 'PACKAGE') {
+      incomes.push({
+        ...base,
+        amountCents: paidCents,
+        category: 'Pacote de sessões',
+        description: `${title} (${data.via})`.slice(0, 255),
+        professionalId: responsible,
+        createdById: data.actorId ?? responsible,
+      });
+    } else {
+      incomes.push({
+        ...base,
+        amountCents: paidCents,
+        category: 'Sessão',
+        description: data.via === 'Mercado Pago' ? 'Pago pelo link (Mercado Pago)' : `Cobrança registrada (${data.via})`,
+        appointmentId: payment.appointmentId,
+        professionalId: responsible,
+        createdById: data.actorId ?? responsible,
+      });
+    }
 
     const processed = await this.prisma.$transaction(async (tx) => {
       // Só o primeiro aviso dá baixa (o Mercado Pago pode repetir o mesmo aviso).
       const { count } = await tx.payment.updateMany({
         where: { id: payment.id, status: 'PENDING' },
-        data: { status: 'PAID', method, paidCents, feeCents, mpPaymentId: String(mp.id), paidAt: new Date() },
+        data: { status: 'PAID', method, paidCents, feeCents, mpPaymentId: data.mpPaymentId, paidAt: new Date() },
       });
       if (count === 0) return false;
-      await tx.financialEntry.create({
-        data: {
-          clinicId: clinic.id,
-          type: 'INCOME',
-          amountCents: paidCents,
-          method,
-          category: 'Sessão',
-          description: 'Pago pelo link (Mercado Pago)',
-          date,
-          patientId: appointment.patientId,
-          appointmentId: appointment.id,
-          professionalId: appointment.professionalId,
-          createdById: appointment.professionalId,
-        },
-      });
+      await tx.financialEntry.createMany({ data: incomes });
       if (feeCents > 0) {
         await tx.financialEntry.create({
           data: {
-            clinicId: clinic.id,
+            clinicId: payment.clinicId,
             type: 'EXPENSE',
             amountCents: feeCents,
             method: 'OTHER',
             category: 'Taxas de pagamento',
             description: 'Taxa do Mercado Pago',
             date,
-            appointmentId: appointment.id,
-            professionalId: appointment.professionalId,
-            createdById: appointment.professionalId,
+            appointmentId: payment.appointmentId,
+            professionalId: responsible,
+            createdById: data.actorId ?? responsible,
           },
         });
       }
+      if (payment.package) await tx.sessionPackage.update({ where: { id: payment.package.id }, data: { paidAt: new Date() } });
       return true;
     });
     if (processed) {
-      await this.audit.log({ clinicId: clinic.id, userId: null, action: 'PAYMENT_RECEIVED', entity: 'Appointment', entityId: appointment.id });
+      await this.audit.log({
+        clinicId: payment.clinicId,
+        userId: data.actorId ?? null,
+        action: 'PAYMENT_RECEIVED',
+        entity: payment.appointmentId ? 'Appointment' : 'Payment',
+        entityId: payment.appointmentId ?? payment.id,
+      });
     }
+    return processed;
   }
 
   private async findByToken(token: string) {
     if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw new NotFoundException('Link de pagamento não encontrado');
+    const professional = { select: { name: true, docName: true } };
     const payment = await this.prisma.payment.findUnique({
       where: { token },
-      include: { clinic: true, appointment: { include: { patient: { select: { name: true } }, professional: { select: { name: true, docName: true } } } } },
+      include: {
+        clinic: true,
+        appointment: { include: { patient: { select: { name: true } }, professional } },
+        patient: { select: { name: true } },
+        professional,
+        package: { select: { sessions: true } },
+        items: { select: { appointment: { select: { startsAt: true } } } },
+      },
     });
     if (!payment) throw new NotFoundException('Link de pagamento não encontrado');
     return payment;
   }
+}
+
+const MONTH_NAMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+/** "Mensalidade de dezembro de 2026" / "Pacote de 4 sessões" (null na cobrança de uma sessão). */
+export function chargeTitle(payment: { kind: PaymentKind; period: string | null; package?: { sessions: number } | null }): string | null {
+  if (payment.kind === 'MONTHLY' && payment.period) {
+    const [year, month] = payment.period.split('-');
+    return `Mensalidade de ${MONTH_NAMES[Number(month) - 1]} de ${year}`;
+  }
+  if (payment.kind === 'PACKAGE') return `Pacote de ${payment.package?.sessions ?? ''} sessões`.replace('  ', ' ');
+  return null;
+}
+
+/** Valores do PIX e do cartão (com a taxa repassada, se a clínica escolheu) e o vencimento do link. */
+export function chargeAmounts(clinic: Pick<Clinic, 'paymentsPassFees' | 'pixFeeBps' | 'cardFeeBps'>, baseCents: number) {
+  return {
+    pixCents: clinic.paymentsPassFees ? grossUp(baseCents, clinic.pixFeeBps) : baseCents,
+    cardCents: clinic.paymentsPassFees ? grossUp(baseCents, clinic.cardFeeBps) : baseCents,
+    expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000),
+  };
 }
 
 function accountName(me: { id: number; nickname?: string; email?: string }): string {

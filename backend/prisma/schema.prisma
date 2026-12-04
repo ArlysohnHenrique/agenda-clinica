@@ -103,6 +103,7 @@ model Clinic {
   payments            Payment[]
   subscriptionCharges SubscriptionCharge[]
   whatsappMessages    WhatsAppMessage[]
+  sessionPackages     SessionPackage[]
 }
 
 model User {
@@ -170,6 +171,8 @@ model User {
   clinicalRecords       ClinicalRecord[]
   entriesCreated        FinancialEntry[] @relation("EntryCreatedBy")
   entriesAsProfessional FinancialEntry[] @relation("EntryProfessional")
+  packages              SessionPackage[] @relation("PackageProfessional")
+  charges               Payment[]        @relation("PaymentProfessional")
 
   @@index([clinicId])
 }
@@ -211,29 +214,35 @@ model Session {
 }
 
 model Patient {
-  id            String    @id @default(uuid()) @db.Uuid
-  clinicId      String    @db.Uuid
-  name          String    @db.VarChar(120)
-  cpf           String?   @db.VarChar(11)
-  birthDate     DateTime? @db.Date
-  phone         String?   @db.VarChar(20)
-  email         String?   @db.VarChar(254)
-  notes         String?   @db.VarChar(2000)
+  id                String      @id @default(uuid()) @db.Uuid
+  clinicId          String      @db.Uuid
+  name              String      @db.VarChar(120)
+  cpf               String?     @db.VarChar(11)
+  birthDate         DateTime?   @db.Date
+  phone             String?     @db.VarChar(20)
+  email             String?     @db.VarChar(254)
+  notes             String?     @db.VarChar(2000)
   // LGPD: consentimento para tratamento de dados e para receber mensagens
-  consentAt     DateTime?
-  whatsappOptIn Boolean   @default(false)
+  consentAt         DateTime?
+  whatsappOptIn     Boolean     @default(false)
   // Exceções por paciente às mensagens da clínica: { booked, reminder24h, reminder2h, canceled, birthday } (true/false).
-  waPrefs       Json?
-  anonymizedAt  DateTime?
-  archivedAt    DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  waPrefs           Json?
+  anonymizedAt      DateTime?
+  archivedAt        DateTime?
+  // Cobrança: valor da sessão deste paciente (preenche o agendamento), forma de cobrar e dia da mensalidade (1 a 28).
+  sessionPriceCents Int?
+  billingMode       BillingMode @default(PER_SESSION)
+  billingDay        Int?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
-  clinic           Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic           Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   appointments     Appointment[]
   clinicalRecords  ClinicalRecord[]
   financialEntries FinancialEntry[]
   whatsappMessages WhatsAppMessage[]
+  packages         SessionPackage[]
+  payments         Payment[]
 
   @@unique([clinicId, cpf])
   @@index([clinicId, name])
@@ -241,49 +250,54 @@ model Patient {
 }
 
 model Appointment {
-  id             String            @id @default(uuid()) @db.Uuid
-  clinicId       String            @db.Uuid
-  patientId      String            @db.Uuid
-  professionalId String            @db.Uuid
-  startsAt       DateTime
-  endsAt         DateTime
-  status         AppointmentStatus @default(SCHEDULED)
-  source         AppointmentSource @default(STAFF)
+  id               String            @id @default(uuid()) @db.Uuid
+  clinicId         String            @db.Uuid
+  patientId        String            @db.Uuid
+  professionalId   String            @db.Uuid
+  startsAt         DateTime
+  endsAt           DateTime
+  status           AppointmentStatus @default(SCHEDULED)
+  source           AppointmentSource @default(STAFF)
   // Atendimento por videochamada (não confundir com source ONLINE, que é "marcado pela internet")
-  videoCall      Boolean           @default(false)
+  videoCall        Boolean           @default(false)
   // Atendimentos marcados juntos com "Repetir" compartilham o mesmo seriesId
-  seriesId       String?           @db.Uuid
+  seriesId         String?           @db.Uuid
   // Sala do Google Meet exclusiva deste atendimento e o evento correspondente no Google Agenda do profissional
-  meetingUrl     String?           @db.VarChar(500)
-  googleEventId  String?           @db.VarChar(255)
+  meetingUrl       String?           @db.VarChar(500)
+  googleEventId    String?           @db.VarChar(255)
   // Valor combinado, em centavos (evita erros de arredondamento)
-  priceCents     Int?
+  priceCents       Int?
   // Forma de pagamento combinada no agendamento (usada ao registrar o recebimento)
-  paymentMethod  PaymentMethod?
-  notes          String?           @db.VarChar(1000)
-  reminderSentAt DateTime?
-  reminderError  String?           @db.VarChar(255)
+  paymentMethod    PaymentMethod?
+  notes            String?           @db.VarChar(1000)
+  reminderSentAt   DateTime?
+  reminderError    String?           @db.VarChar(255)
   // Última vez que o horário foi mudado (remarcação). Contado na tela Início.
-  rescheduledAt  DateTime?
+  rescheduledAt    DateTime?
   // Resposta do paciente ao lembrete do WhatsApp (1 confirma, 2 cancela, 3 pede para remarcar)
   patientReply     PatientReply?
   patientRepliedAt DateTime?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  // Sessão coberta por um pacote pago antes (não é cobrada sozinha)
+  packageId        String?           @db.Uuid
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
-  clinic           Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  patient          Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  professional     User             @relation("ProfessionalAppointments", fields: [professionalId], references: [id], onDelete: Restrict)
+  clinic           Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  professional     User              @relation("ProfessionalAppointments", fields: [professionalId], references: [id], onDelete: Restrict)
   clinicalRecords  ClinicalRecord[]
   financialEntries FinancialEntry[]
   payments         Payment[]
   whatsappMessages WhatsAppMessage[]
+  package          SessionPackage?   @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  paymentItems     PaymentItem[]
 
   @@index([clinicId, startsAt])
   @@index([professionalId, startsAt])
   @@index([patientId])
   @@index([startsAt, reminderSentAt])
   @@index([seriesId])
+  @@index([packageId])
 }
 
 // Prontuário: cada registro é imutável (correções viram um novo registro).
@@ -370,28 +384,91 @@ enum PaymentStatus {
  * Cobrança de um atendimento por link (página /pagar/<token>), paga no Mercado Pago.
  */
 model Payment {
-  id            String         @id @default(uuid()) @db.Uuid
-  clinicId      String         @db.Uuid
-  appointmentId String         @db.Uuid
+  id             String         @id @default(uuid()) @db.Uuid
+  clinicId       String         @db.Uuid
+  // SESSION: uma sessão (appointmentId). MONTHLY: as sessões do mês (items, period). PACKAGE: um pacote (packageId).
+  kind           PaymentKind    @default(SESSION)
+  appointmentId  String?        @db.Uuid
+  patientId      String?        @db.Uuid
+  professionalId String?        @db.Uuid
+  packageId      String?        @db.Uuid
+  // Mês da mensalidade ("2026-12")
+  period         String?        @db.VarChar(7)
   // Endereço público da página de pagamento (aleatório, 32 bytes)
-  token         String         @unique @db.VarChar(64)
-  baseCents     Int
-  pixCents      Int
-  cardCents     Int
-  status        PaymentStatus  @default(PENDING)
-  method        PaymentMethod?
-  paidCents     Int?
-  feeCents      Int?
-  mpPaymentId   String?        @unique @db.VarChar(40)
-  paidAt        DateTime?
-  expiresAt     DateTime
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  token          String         @unique @db.VarChar(64)
+  baseCents      Int
+  pixCents       Int
+  cardCents      Int
+  status         PaymentStatus  @default(PENDING)
+  method         PaymentMethod?
+  paidCents      Int?
+  feeCents       Int?
+  mpPaymentId    String?        @unique @db.VarChar(40)
+  paidAt         DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
-  clinic      Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  clinic       Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointment  Appointment?    @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient      Patient?        @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  professional User?           @relation("PaymentProfessional", fields: [professionalId], references: [id], onDelete: SetNull)
+  package      SessionPackage? @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  items        PaymentItem[]
 
   @@index([appointmentId])
+  @@index([patientId, kind, period])
+  @@index([packageId])
+}
+
+enum BillingMode {
+  PER_SESSION // cada sessão é cobrada sozinha
+  MONTHLY // todo mês, no dia escolhido, cobra as sessões marcadas no mês
+  PACKAGE // paga antes um pacote de sessões
+}
+
+enum PaymentKind {
+  SESSION
+  MONTHLY
+  PACKAGE
+}
+
+// Sessões cobertas por uma mensalidade (e o valor de cada uma).
+model PaymentItem {
+  paymentId     String @db.Uuid
+  appointmentId String @db.Uuid
+  amountCents   Int
+
+  payment     Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@id([paymentId, appointmentId])
+  @@index([appointmentId])
+}
+
+// Pacote de sessões pago antes. Cada sessão marcada (não cancelada) usa uma; falta também usa.
+model SessionPackage {
+  id             String    @id @default(uuid()) @db.Uuid
+  clinicId       String    @db.Uuid
+  patientId      String    @db.Uuid
+  professionalId String    @db.Uuid
+  sessions       Int
+  priceCents     Int
+  // Na última sessão, o sistema cria e cobra um pacote igual.
+  autoRenew      Boolean   @default(true)
+  paidAt         DateTime?
+  renewedAt      DateTime?
+  canceledAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient      Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  professional User          @relation("PackageProfessional", fields: [professionalId], references: [id], onDelete: Restrict)
+  appointments Appointment[]
+  payments     Payment[]
+
+  @@index([patientId, createdAt])
+  @@index([clinicId, canceledAt])
 }
 
 enum Plan {
@@ -500,6 +577,9 @@ enum WaKind {
   // Enviadas na hora pela equipe (botões do agendamento).
   MEETING_LINK
   REMINDER_MANUAL
+  // Cobranças da mensalidade e do pacote
+  MONTHLY_CHARGE
+  PACKAGE_CHARGE
 }
 
 enum WaStatus {

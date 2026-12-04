@@ -8,6 +8,7 @@ import { addDaysYmd, addMonthsYmd, zonedParts, zonedToUtc } from '../common/time
 import { AppointmentSnapshot, GoogleService } from '../google/google.service';
 import { SendNowResult, WaOutboxService } from '../whatsapp/wa-outbox.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { syncPatientPackages } from '../patient-billing/packages';
 import { AppointmentsSummaryQuery, CreateAppointmentDto, CreateAppointmentSeriesDto, ListAppointmentsQuery, RepeatFrequency, UpdateAppointmentDto } from './appointments.dto';
 
 const MAX_RANGE_DAYS = 62;
@@ -66,10 +67,13 @@ const appointmentSelect = {
   reminderSentAt: true,
   patientReply: true,
   patientRepliedAt: true,
-  patient: { select: { id: true, name: true, phone: true } },
+  patient: { select: { id: true, name: true, phone: true, billingMode: true } },
   professional: { select: { id: true, name: true, color: true } },
   // Recebimento ativo ligado ao atendimento: se existir, está "Pago"; senão, "A receber".
   financialEntries: { where: { type: 'INCOME', canceledAt: null }, select: { id: true }, take: 1 },
+  // Sessão coberta por pacote (pago ou não) ou incluída numa mensalidade em aberto.
+  package: { select: { id: true, sessions: true, paidAt: true } },
+  paymentItems: { where: { payment: { status: 'PENDING' } }, select: { payment: { select: { period: true } } }, take: 1 },
 } satisfies Prisma.AppointmentSelect;
 
 export type AppointmentView = Prisma.AppointmentGetPayload<{ select: typeof appointmentSelect }>;
@@ -161,7 +165,7 @@ export class AppointmentsService {
     this.assertCanActFor(actor, dto.professionalId);
 
     const appointment = await serializable(this.prisma, async (tx) => {
-      await this.assertPatientAvailable(tx, actor.clinicId, dto.patientId);
+      const patient = await this.assertPatientAvailable(tx, actor.clinicId, dto.patientId);
       await this.assertProfessionalValid(tx, actor.clinicId, dto.professionalId);
       await assertNoOverlap(tx, dto.professionalId, startsAt, endsAt);
       return tx.appointment.create({
@@ -171,18 +175,20 @@ export class AppointmentsService {
           professionalId: dto.professionalId,
           startsAt,
           endsAt,
-          priceCents: dto.priceCents,
+          // Sem valor informado: usa o valor da sessão do paciente.
+          priceCents: dto.priceCents ?? patient.sessionPriceCents,
           paymentMethod: dto.paymentMethod,
           notes: dto.notes,
           videoCall: dto.videoCall ?? false,
         },
-        select: appointmentSelect,
+        select: { id: true },
       });
     });
 
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE', entity: 'Appointment', entityId: appointment.id });
+    await syncPatientPackages(this.prisma, dto.patientId);
     await this.whatsapp.onBooked(appointment.id);
-    return appointment;
+    return this.prisma.appointment.findUniqueOrThrow({ where: { id: appointment.id }, select: appointmentSelect });
   }
 
   /** "Repetir": cria o primeiro atendimento e as repetições de uma vez, todos ligados pelo mesmo seriesId. */
@@ -201,7 +207,7 @@ export class AppointmentsService {
     const seriesId = randomUUID();
 
     const result = await serializable(this.prisma, async (tx) => {
-      await this.assertPatientAvailable(tx, actor.clinicId, dto.patientId);
+      const patient = await this.assertPatientAvailable(tx, actor.clinicId, dto.patientId);
       await this.assertProfessionalValid(tx, actor.clinicId, dto.professionalId);
 
       const free: Date[] = [];
@@ -223,20 +229,21 @@ export class AppointmentsService {
           professionalId: dto.professionalId,
           startsAt: start,
           endsAt: new Date(start.getTime() + duration),
-          priceCents: dto.priceCents,
+          priceCents: dto.priceCents ?? patient.sessionPriceCents,
           paymentMethod: dto.paymentMethod,
           notes: dto.notes,
           videoCall: dto.videoCall ?? false,
           seriesId,
         })),
       });
-      const created = await tx.appointment.findMany({ where: { seriesId }, select: appointmentSelect, orderBy: { startsAt: 'asc' } });
-      return { created, skipped };
+      return { skipped };
     });
 
-    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_SERIES', entity: 'Appointment', entityId: result.created[0].id });
-    await this.whatsapp.onBooked(result.created[0].id);
-    return result;
+    await syncPatientPackages(this.prisma, dto.patientId);
+    const created = await this.prisma.appointment.findMany({ where: { seriesId }, select: appointmentSelect, orderBy: { startsAt: 'asc' } });
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_SERIES', entity: 'Appointment', entityId: created[0].id });
+    await this.whatsapp.onBooked(created[0].id);
+    return { created, skipped: result.skipped };
   }
 
   /** Cancela este atendimento e os próximos da mesma série que ainda estão marcados. */
@@ -253,6 +260,7 @@ export class AppointmentsService {
     // Salas do Meet desses atendimentos são apagadas (sem bloquear o cancelamento).
     for (const snapshot of affected.filter((a) => a.googleEventId)) await this.google.syncAfterUpdate(snapshot);
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CANCEL_SERIES', entity: 'Appointment', entityId: id });
+    await syncPatientPackages(this.prisma, current.patientId);
     const first = affected.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0];
     if (first) await this.whatsapp.onCanceled(first.id, affected.length > 1);
     return { canceled: count };
@@ -260,11 +268,13 @@ export class AppointmentsService {
 
   async update(actor: AuthUser, id: string, dto: UpdateAppointmentDto): Promise<AppointmentView> {
     let before: AppointmentSnapshot | null = null;
+    let previousPatient = '';
     const appointment = await serializable(this.prisma, async (tx) => {
       const current = await tx.appointment.findFirst({ where: { id, clinicId: actor.clinicId } });
       if (!current) throw new NotFoundException('Agendamento não encontrado');
       this.assertCanActFor(actor, current.professionalId);
       before = current;
+      previousPatient = current.patientId;
 
       const professionalId = dto.professionalId ?? current.professionalId;
       const patientId = dto.patientId ?? current.patientId;
@@ -307,6 +317,9 @@ export class AppointmentsService {
     });
 
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'Appointment', entityId: id });
+    // Cancelou, "descancelou" ou trocou de paciente: as vagas dos pacotes se ajustam.
+    await syncPatientPackages(this.prisma, appointment.patient.id);
+    if (previousPatient && previousPatient !== appointment.patient.id) await syncPatientPackages(this.prisma, previousPatient);
 
     // Aviso ao paciente pelo WhatsApp: cancelou (estava marcado) ou mudou o horário.
     const previous = before as AppointmentSnapshot | null;
@@ -321,11 +334,8 @@ export class AppointmentsService {
     // Sala do Meet: acompanha remarcação, cancelamento e troca de profissional (sem bloquear a alteração).
     // (a variável é preenchida dentro da transação; o TypeScript não acompanha isso, daí a conversão)
     const snapshot = before as AppointmentSnapshot | null;
-    if (snapshot?.googleEventId) {
-      await this.google.syncAfterUpdate(snapshot);
-      return this.prisma.appointment.findUniqueOrThrow({ where: { id }, select: appointmentSelect });
-    }
-    return appointment;
+    if (snapshot?.googleEventId) await this.google.syncAfterUpdate(snapshot);
+    return this.prisma.appointment.findUniqueOrThrow({ where: { id }, select: appointmentSelect });
   }
 
   /** Cria (ou devolve) a sala do Google Meet exclusiva do atendimento. */
@@ -362,10 +372,11 @@ export class AppointmentsService {
     }
   }
 
-  private async assertPatientAvailable(tx: Tx, clinicId: string, patientId: string): Promise<void> {
-    const patient = await tx.patient.findFirst({ where: { id: patientId, clinicId, anonymizedAt: null }, select: { archivedAt: true } });
+  private async assertPatientAvailable(tx: Tx, clinicId: string, patientId: string): Promise<{ sessionPriceCents: number | null }> {
+    const patient = await tx.patient.findFirst({ where: { id: patientId, clinicId, anonymizedAt: null }, select: { archivedAt: true, sessionPriceCents: true } });
     if (!patient) throw new BadRequestException('Paciente inválido');
     if (patient.archivedAt) throw new BadRequestException('Paciente arquivado');
+    return patient;
   }
 
   private async assertProfessionalValid(tx: Tx, clinicId: string, professionalId: string): Promise<void> {

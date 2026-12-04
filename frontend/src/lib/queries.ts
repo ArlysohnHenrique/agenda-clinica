@@ -3,6 +3,8 @@ import { api } from './api';
 import type {
   PaymentSettings,
   Appointment,
+  Charge,
+  PatientBilling,
   AvailabilityItem,
   ClinicalRecord,
   ClinicSettings,
@@ -33,7 +35,19 @@ export const queryKeys = {
   profile: (userId: string) => ['profile', userId] as const,
   paymentSettings: ['clinic', 'payments'] as const,
   bookingOptions: ['clinic', 'booking-options'] as const,
+  patientBilling: (id: string) => ['patients', 'billing', id] as const,
+  charges: ['finance', 'charges'] as const,
 };
+
+/** Cobrança do paciente: valor da sessão, mensalidade e pacotes. */
+export function usePatientBilling(patientId: string) {
+  return useQuery({ queryKey: queryKeys.patientBilling(patientId), queryFn: () => api.get<PatientBilling>(`/patients/${patientId}/billing`) });
+}
+
+/** Mensalidades e pacotes cobrados nos últimos 60 dias (financeiro). */
+export function useCharges(enabled = true) {
+  return useQuery({ queryKey: queryKeys.charges, queryFn: () => api.get<Charge[]>('/charges'), enabled });
+}
 
 /** Dados profissionais de quem assina os documentos. */
 export function useProfessionalProfile(userId: string | undefined) {

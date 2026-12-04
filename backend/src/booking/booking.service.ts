@@ -6,6 +6,7 @@ import { assertNoOverlap, FREE_SLOT_STATUSES, serializable, Tx } from '../common
 import { addDaysYmd, zonedParts, zonedToUtc } from '../common/timezone';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { syncPatientPackages } from '../patient-billing/packages';
 import { CreateBookingDto } from './booking.dto';
 import { computeSlots, Interval } from './slots';
 import { LimitsService } from '../billing/limits.service';
@@ -129,12 +130,14 @@ export class BookingService {
           // Divergências com o cadastro ficam para a clínica conferir (nunca aparecem na página pública).
           notes: warnings.length ? `Agendado pelo site — conferir: ${warnings.join(' ')}`.slice(0, 1000) : null,
         },
-        select: { id: true, startsAt: true, endsAt: true, priceCents: true, professional: { select: { name: true, whatsappPhone: true } } },
+        select: { id: true, patientId: true, startsAt: true, endsAt: true, priceCents: true, professional: { select: { name: true, whatsappPhone: true } } },
       });
       await this.audit.log({ clinicId: clinic.id, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: created.id, ip });
       return created;
     });
 
+    // Paciente com pacote: a sessão entra nele (e não há o que pagar agora).
+    await syncPatientPackages(this.prisma, appointment.patientId);
     await this.whatsapp.onBooked(appointment.id);
 
     // A cobrança fica fora da transação: se falhar, o horário continua marcado (e "A receber").

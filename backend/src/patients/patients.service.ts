@@ -19,6 +19,9 @@ const patientSelect = {
   waPrefs: true,
   anonymizedAt: true,
   archivedAt: true,
+  sessionPriceCents: true,
+  billingMode: true,
+  billingDay: true,
   createdAt: true,
 } satisfies Prisma.PatientSelect;
 

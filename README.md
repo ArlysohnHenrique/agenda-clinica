@@ -33,7 +33,7 @@ projeto/
 | **Agenda** | Dia e semana, filtro por profissional, valor do atendimento, situação (agendado, confirmado, atendido, cancelado, faltou) e bloqueio de conflito |
 | **Prontuário** | Registros por paciente, vinculados ou não a um atendimento, **criptografados (AES-256-GCM)**, imutáveis e visíveis só para quem escreveu |
 | **Financeiro** | Recebimentos e despesas, cancelamento com histórico, **recibo com valor por extenso** (imprimir ou salvar em PDF), resumo do mês por forma de pagamento e por profissional, faltas, cancelamentos e taxa de comparecimento |
-| **Pagamento online** | Botão **Cobrar pelo WhatsApp** no atendimento: o paciente paga por **PIX ou cartão** (Mercado Pago), a receita e a taxa entram sozinhas no financeiro e o atendimento passa de *A receber* para *Pago*; repasse opcional da taxa ao paciente |
+| **Pagamento online** | Botão **Cobrar pelo WhatsApp** no atendimento: o paciente paga por **PIX ou cartão** (Mercado Pago), a receita e a taxa entram sozinhas no financeiro e o atendimento passa de *A receber* para *Pago*; repasse opcional da taxa ao paciente. **Valor da sessão por paciente**, **mensalidade** (as sessões do mês cobradas sozinhas no dia escolhido) e **pacotes de sessões** pagos antes, renovados sozinhos na última sessão |
 | **Agendamento online** | Página pública `/agendar/<endereço>` em que o paciente escolhe profissional, dia e horário livre, com consentimento LGPD e proteção contra robôs |
 | **Horários** | Grade semanal de atendimento por profissional (base do agendamento online) |
 | **WhatsApp** | **Mensagens** pelo WhatsApp próprio do sistema (QR Code, sem custo por mensagem): confirmação do agendamento, lembretes 24h e 2h antes, aviso de cancelamento ou mudança de horário, **cobrança automática** (link de pagamento) e parabéns no aniversário, com **textos editáveis** no painel da plataforma. O paciente responde **1** (confirma), **2** (cancela) ou **3** (pede para remarcar) e a agenda muda sozinha. Alternativa: API oficial da Meta (um lembrete, pago por mensagem) |
@@ -233,7 +233,19 @@ Depois disso, o administrador de cada clínica clica em **Clínica → Pagamento
 
 **Colando o Access Token (alternativa, em "Avançado").** A clínica cria a própria aplicação no painel do Mercado Pago e cola o **Access Token** na mesma tela. Com a credencial de teste (`TEST-...`) dá para experimentar sem dinheiro de verdade. Opcional: em *Webhooks*, copie a **assinatura secreta** e cole junto, para o sistema conferir a assinatura de cada aviso.
 
-No atendimento com valor, **Cobrar pelo WhatsApp** gera o link `/pagar/<código>` e abre o WhatsApp com a mensagem pronta. O paciente escolhe PIX ou cartão e paga no Mercado Pago. O aviso de pagamento chega em `<PUBLIC_API_URL>/public/payments/mercadopago/<clínica>`, e o sistema **sempre consulta o pagamento na API do Mercado Pago** antes de dar baixa (um aviso falso não lança nada). Avisos repetidos não duplicam o lançamento. Com o repasse ligado, o valor de cada forma inclui a taxa (ex.: sessão de R$ 200,00 → R$ 202,00 no PIX e R$ 210,49 no cartão, com 0,99% e 4,98%). Estornos e contestações ainda não são tratados automaticamente.
+No atendimento com valor, **Cobrar pelo WhatsApp** gera o link `/pagar/<código>` e o sistema o manda ao paciente pelo WhatsApp do sistema (se não der, mostra o motivo e oferece copiar o link). O paciente escolhe PIX ou cartão e paga no Mercado Pago. O aviso de pagamento chega em `<PUBLIC_API_URL>/public/payments/mercadopago/<clínica>`, e o sistema **sempre consulta o pagamento na API do Mercado Pago** antes de dar baixa (um aviso falso não lança nada). Avisos repetidos não duplicam o lançamento. Com o repasse ligado, o valor de cada forma inclui a taxa (ex.: sessão de R$ 200,00 → R$ 202,00 no PIX e R$ 210,49 no cartão, com 0,99% e 4,98%). Estornos e contestações ainda não são tratados automaticamente.
+
+### Cobrança do paciente: valor da sessão, mensalidade e pacotes
+
+Na ficha do paciente, aba **Cobrança**:
+
+- **Valor da sessão:** preenche sozinho o valor ao agendar o paciente (pela tela ou pela API, quando o valor não é informado).
+- **Por sessão** (padrão): cada sessão é cobrada sozinha, como antes.
+- **Mensalidade:** no dia escolhido (1 a 28), a partir das 9h, o sistema junta as sessões do mês (marcadas, realizadas e faltas; canceladas não entram), mais as do mês anterior que ficaram sem cobrança, e manda **um link só** pelo WhatsApp (texto "Cobrança da mensalidade", editável no painel). Sessão cancelada depois do envio sai da cobrança e o valor do link diminui. Ao pagar, cada sessão recebe a sua parte no financeiro e fica *Paga*. O botão **Cobrar mensalidade agora** faz o mesmo na hora (e junta sessões novas à mensalidade em aberto). Se a rotina não rodar no dia, ainda cobra até 3 dias depois; uma mensalidade por mês.
+- **Pacote:** a equipe cria um pacote (quantas sessões, valor total, profissional) e pode mandar a cobrança na hora. As sessões marcadas entram nele em ordem; **falta usa uma sessão, cancelamento devolve**. Sessão de pacote não é cobrada sozinha (etiqueta *Pacote pago* ou *Pacote a pagar*). Quando a última sessão do pacote acontece, o sistema cria um pacote igual e manda a cobrança pelo WhatsApp (texto "Cobrança do pacote de sessões"); dá para desligar a renovação por pacote. **Registrar pagamento** (administrador e recepção) dá baixa em dinheiro, transferência etc., com ou sem link enviado.
+- **Financeiro → Mensalidades e pacotes:** tudo o que foi cobrado nos últimos 60 dias (inclusive o que o sistema mandou sozinho) e quanto falta receber.
+
+Sem Mercado Pago conectado, os pacotes funcionam e o pagamento é registrado à mão; a mensalidade automática precisa do Mercado Pago. Os links contam no limite diário de cobranças do plano Gratuito.
 
 ### Confirmação de e-mail no cadastro (Brevo)
 

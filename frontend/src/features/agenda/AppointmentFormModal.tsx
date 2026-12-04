@@ -14,7 +14,7 @@ import { Modal } from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api';
 import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, PATIENT_REPLY_LABEL, STATUS_LABEL } from '@/lib/format';
 import { queryKeys, useAvailability, useTeam } from '@/lib/queries';
-import type { Appointment, AppointmentStatus, PaymentMethod } from '@/types';
+import type { Appointment, AppointmentStatus, BillingMode, PaymentMethod } from '@/types';
 import { PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
 import { showSendResult, type SendNowResult } from '@/features/whatsapp/sendResult';
 import { isWithinAvailability } from './availability';
@@ -137,6 +137,8 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
 
   // Ao salvar um novo agendamento, abre a janela da forma de pagamento antes de gravar.
   const [paymentStep, setPaymentStep] = useState<FormData | null>(null);
+  // Paciente de mensalidade ou pacote: a sessão não é cobrada sozinha.
+  const [pickedBilling, setPickedBilling] = useState<BillingMode | null>(editing?.patient.billingMode ?? null);
 
   const [repeat, frequency, count, date, time, duration, selectedProfessionalId] = watch(['repeat', 'frequency', 'count', 'date', 'time', 'duration', 'professionalId']);
 
@@ -182,6 +184,8 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         toast.success(`${result.created.length} atendimentos marcados`, {
           description: result.skipped.length ? `Horários ocupados, não marcados: ${result.skipped.join('; ')}` : undefined,
         });
+      } else if (!editing && coveredElsewhere(result)) {
+        toast.success('Agendamento criado', { description: coveredElsewhere(result) ?? undefined });
       } else if (!editing && result.priceCents && !variables.chargeNow) {
         // Já oferece a cobrança: um clique envia o link de pagamento pelo WhatsApp.
         toast.success('Agendamento criado', {
@@ -212,6 +216,11 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
       // o erro ao salvar já aparece pela própria mutation
       return;
     }
+    const covered = coveredElsewhere(created);
+    if (covered) {
+      toast.info('A cobrança não foi enviada', { description: covered });
+      return;
+    }
     try {
       await sendPaymentLink(created);
       void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
@@ -238,7 +247,18 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         <Controller
           control={control}
           name="patient"
-          render={({ field }) => <PatientPicker value={field.value ?? null} onChange={field.onChange} error={errors.patient?.message} />}
+          render={({ field }) => (
+            <PatientPicker
+              value={field.value ?? null}
+              onChange={(picked) => {
+                field.onChange(picked);
+                setPickedBilling(picked?.billingMode ?? null);
+                // O valor da sessão do paciente preenche o campo (se ainda estiver vazio).
+                if (picked?.sessionPriceCents && !getValues('price')) setValue('price', centsToInput(picked.sessionPriceCents));
+              }}
+              error={errors.patient?.message}
+            />
+          )}
         />
 
         {isProfessional ? (
@@ -354,6 +374,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
         {paymentStep && (
           <PaymentStep
             data={paymentStep}
+            billingMode={pickedBilling}
             saving={mutation.isPending}
             onBack={() => setPaymentStep(null)}
             onSave={(method) => {
@@ -371,6 +392,13 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
   );
 }
 
+/** Sessão que não se cobra sozinha: explica por quê (pacote ou mensalidade). */
+function coveredElsewhere(appointment: Appointment): string | null {
+  if (appointment.package) return appointment.package.paidAt ? 'Sessão coberta pelo pacote já pago.' : 'Sessão do pacote: a cobrança é a do pacote, na ficha do paciente.';
+  if (appointment.patient.billingMode === 'MONTHLY') return 'Paciente de mensalidade: a sessão entra na cobrança do mês.';
+  return null;
+}
+
 function paymentSummary(data: FormData): string {
   const cents = parseMoney(data.price);
   const who = data.patient?.name ?? '';
@@ -385,12 +413,14 @@ function paymentSummary(data: FormData): string {
  */
 function PaymentStep({
   data,
+  billingMode,
   saving,
   onBack,
   onSave,
   onSaveAndCharge,
 }: {
   data: FormData;
+  billingMode: BillingMode | null;
   saving: boolean;
   onBack: () => void;
   onSave: (method: PaymentMethod) => void;
@@ -400,10 +430,18 @@ function PaymentStep({
   const [sendCharge, setSendCharge] = useState(false);
   const hasPrice = !!parseMoney(data.price);
   const online = data.videoCall && !data.repeat;
+  // Mensalidade ou pacote: a sessão não é cobrada sozinha.
+  const covered = billingMode === 'MONTHLY' || billingMode === 'PACKAGE';
 
   return (
     <div className="space-y-4">
-      {online ? (
+      {online && covered ? (
+        <p className="rounded-xl bg-brand-50 p-3 text-sm text-brand-800">
+          {billingMode === 'MONTHLY'
+            ? 'Paciente de mensalidade: esta sessão entra na cobrança do mês, enviada sozinha no dia combinado.'
+            : 'Paciente de pacote: esta sessão usa uma do pacote. A cobrança é a do pacote, na ficha do paciente.'}
+        </p>
+      ) : online ? (
         <div className="rounded-xl border border-slate-200 p-3">
           <Checkbox
             label="Deseja enviar a cobrança?"
@@ -445,7 +483,7 @@ function PaymentStep({
         <Button variant="secondary" onClick={onBack}>
           Voltar
         </Button>
-        {online && sendCharge ? (
+        {online && sendCharge && !covered ? (
           <Button loading={saving} onClick={() => onSaveAndCharge(method)}>
             <CreditCard className="size-4" /> Salvar e enviar cobrança
           </Button>
@@ -547,7 +585,7 @@ function AppointmentShortcuts({ appointment, onNavigate }: { appointment: Appoin
         </span>
       )}
       {appointment.source === 'ONLINE' && <span className="self-center text-xs text-slate-500">Marcado pela internet</span>}
-      {appointment.priceCents ? (
+      {appointment.priceCents || appointment.package ? (
         <div className="w-full border-t border-slate-200 pt-3">
           <PaymentActions appointment={appointment} />
         </div>

@@ -4,10 +4,14 @@ import { useState } from 'react';
 import { formatPhone } from '@/lib/format';
 import { usePatients } from '@/lib/queries';
 import { useDebounce } from '@/lib/useDebounce';
+import type { BillingMode } from '@/types';
 
 export interface PickedPatient {
   id: string;
   name: string;
+  /** Valor da sessão e forma de cobrança do paciente (só ao escolher na lista). */
+  sessionPriceCents?: number | null;
+  billingMode?: BillingMode;
 }
 
 interface Props {
@@ -68,7 +72,7 @@ export function PatientPicker({ value, onChange, error }: Props) {
                 type="button"
                 role="option"
                 aria-selected={false}
-                onClick={() => onChange({ id: patient.id, name: patient.name })}
+                onClick={() => onChange({ id: patient.id, name: patient.name, sessionPriceCents: patient.sessionPriceCents, billingMode: patient.billingMode })}
                 className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm hover:bg-slate-50"
               >
                 <span className="font-medium text-slate-800">{patient.name}</span>

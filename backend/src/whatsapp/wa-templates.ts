@@ -14,6 +14,8 @@ export const TEMPLATE_KEYS = [
   'BIRTHDAY',
   'PAYMENT',
   'MEETING_LINK',
+  'MONTHLY_CHARGE',
+  'PACKAGE_CHARGE',
   'REPLY_CONFIRMED',
   'REPLY_CANCELED',
   'REPLY_RESCHEDULE',
@@ -49,6 +51,9 @@ export const PLACEHOLDERS = {
   link_meet: { label: 'Só o link da sala do Google Meet', example: 'https://meet.google.com/abc-defg-hij' },
   link_pagamento: { label: 'Link da página de pagamento', example: 'https://exemplo.com/pagar/abc123' },
   valores: { label: 'Bloco com os valores do PIX e do cartão', example: 'PIX: R$ 200,00\nCartão: R$ 210,49' },
+  mes: { label: 'Mês da mensalidade', example: 'dezembro' },
+  sessoes: { label: 'Bloco com as sessões cobradas (quantas e os dias)', example: '4 sessões: 03/12, 10/12, 17/12 e 24/12' },
+  quantidade: { label: 'Quantas sessões tem o pacote', example: '4' },
 } satisfies Record<string, PlaceholderDef>;
 export type Placeholder = keyof typeof PLACEHOLDERS;
 
@@ -143,6 +148,26 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
     defaults: [
       `Olá, {nome}! Sua sessão online com {profissional} é *{dia} às {hora}*.\n\nPara entrar, acesse:\n{link_meet}\n\nAo abrir, clique em "Pedir para participar" e aguarde: você será admitido(a) na sala.\n\n${FOOTER}`,
       `Oi, {nome}! Aqui está o link da sua sessão online com {profissional}, *{dia} às {hora}*:\n{link_meet}\n\nAo entrar, clique em "Pedir para participar" e aguarde ser admitido(a).\n\n${FOOTER}`,
+    ],
+  },
+  MONTHLY_CHARGE: {
+    label: 'Cobrança da mensalidade',
+    description: 'Sai sozinha no dia da mensalidade do paciente (ou pelo botão "Cobrar mensalidade agora"), com as sessões do mês.',
+    placeholders: ['nome', 'clinica', 'profissional', 'contato', 'telefone_clinica', 'mes', 'sessoes', 'link_pagamento', 'valores'],
+    required: ['link_pagamento'],
+    defaults: [
+      `Olá, {nome}! Segue o link para pagar suas sessões de {mes} com {profissional}.\n{sessoes}\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
+      `Oi, {nome}! Aqui está o link da mensalidade de {mes} das suas sessões com {profissional}.\n{sessoes}\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
+    ],
+  },
+  PACKAGE_CHARGE: {
+    label: 'Cobrança do pacote de sessões',
+    description: 'Sai quando a equipe cria um pacote e, sozinha, na última sessão do pacote (renovação).',
+    placeholders: ['nome', 'clinica', 'profissional', 'contato', 'telefone_clinica', 'quantidade', 'link_pagamento', 'valores'],
+    required: ['link_pagamento'],
+    defaults: [
+      `Olá, {nome}! Segue o link para pagar o seu pacote de {quantidade} sessões com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
+      `Oi, {nome}! Aqui está o link do seu novo pacote de {quantidade} sessões com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
     ],
   },
   REPLY_CONFIRMED: {

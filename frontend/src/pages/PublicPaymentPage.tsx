@@ -54,8 +54,22 @@ export function PublicPaymentPage() {
     );
   }
 
-  const when = new Intl.DateTimeFormat('pt-BR', { timeZone: payment.timezone, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(
-    new Date(payment.startsAt),
+  const when = payment.startsAt
+    ? new Intl.DateTimeFormat('pt-BR', { timeZone: payment.timezone, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(
+        new Date(payment.startsAt),
+      )
+    : '';
+  const day = new Intl.DateTimeFormat('pt-BR', { timeZone: payment.timezone, day: '2-digit', month: '2-digit' });
+  const sessionDays = payment.sessions.map((s) => day.format(new Date(s)));
+  /** O que está sendo pago: uma sessão, a mensalidade ou o pacote. */
+  const what = payment.title ? (
+    <>
+      <strong>{payment.title}</strong> com <strong>{payment.professionalName}</strong>
+    </>
+  ) : (
+    <>
+      Atendimento de <strong>{when}</strong> com <strong>{payment.professionalName}</strong>
+    </>
   );
 
   if (payment.status === 'PAID') {
@@ -67,7 +81,8 @@ export function PublicPaymentPage() {
           </div>
           <h2 className="text-xl font-semibold text-slate-900">Pagamento confirmado</h2>
           <p className="mt-2 text-slate-600">
-            Obrigado, {payment.patientFirstName}! Seu atendimento de {when} com {payment.professionalName} está pago.
+            Obrigado, {payment.patientFirstName}!{' '}
+            {payment.title ? `${payment.title} com ${payment.professionalName}: pago.` : `Seu atendimento de ${when} com ${payment.professionalName} está pago.`}
           </p>
           {notice && <WhatsAppNotice href={notice.paid} label={`Avisar ${notice.professionalName} pelo WhatsApp`} />}
         </div>
@@ -87,10 +102,15 @@ export function PublicPaymentPage() {
   const sameAmount = payment.pixCents === payment.cardCents;
 
   return (
-    <Shell title={payment.clinicName} subtitle="Pagamento do atendimento">
+    <Shell title={payment.clinicName} subtitle={payment.kind === 'MONTHLY' ? 'Pagamento da mensalidade' : payment.kind === 'PACKAGE' ? 'Pagamento do pacote' : 'Pagamento do atendimento'}>
       <p className="text-slate-700">
-        Olá, {payment.patientFirstName}! Atendimento de <strong>{when}</strong> com <strong>{payment.professionalName}</strong>.
+        Olá, {payment.patientFirstName}! {what}.
       </p>
+      {sessionDays.length > 0 && (
+        <p className="mt-2 text-sm text-slate-600">
+          {sessionDays.length === 1 ? '1 sessão' : `${sessionDays.length} sessões`}: {sessionDays.join(', ')}
+        </p>
+      )}
 
       {confirming && (
         <div className="mt-4 flex items-center gap-3 rounded-xl bg-brand-50 p-3 text-sm text-brand-800">

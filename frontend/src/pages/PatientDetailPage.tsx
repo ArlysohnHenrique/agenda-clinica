@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 import { format, subYears } from 'date-fns';
 import { ArrowLeft, CalendarDays, FileText, Pencil, Plus, Wallet } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Avatar, Badge, Card, EmptyState } from '@/components/ui/misc';
@@ -12,16 +12,18 @@ import { EntryFormModal } from '@/features/finance/EntryFormModal';
 import { PatientFormModal } from '@/features/patients/PatientFormModal';
 import { PrivacyPanel } from '@/features/patients/PrivacyPanel';
 import { PatientMessagesPanel } from '@/features/whatsapp/PatientMessagesPanel';
+import { PatientBillingPanel } from '@/features/patient-billing/PatientBillingPanel';
 import { RecordsPanel } from '@/features/records/RecordsPanel';
 import { formatCpf, formatDateOnly, formatMoney, formatPhone, STATUS_LABEL, STATUS_STYLE } from '@/lib/format';
 import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { useEntries, usePatient, usePatientAppointments } from '@/lib/queries';
 import type { Role } from '@/types';
 
-type Tab = 'atendimentos' | 'prontuario' | 'financeiro' | 'mensagens' | 'privacidade';
+type Tab = 'atendimentos' | 'cobranca' | 'prontuario' | 'financeiro' | 'mensagens' | 'privacidade';
 
 const TABS: { id: Tab; label: string; roles: Role[] }[] = [
   { id: 'atendimentos', label: 'Atendimentos', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
+  { id: 'cobranca', label: 'Cobrança', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
   { id: 'prontuario', label: 'Prontuário', roles: ['ADMIN', 'PROFESSIONAL'] },
   { id: 'financeiro', label: 'Financeiro', roles: ['ADMIN', 'RECEPTIONIST'] },
   { id: 'mensagens', label: 'Mensagens', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
@@ -33,7 +35,9 @@ export function PatientDetailPage() {
   const { hasRole } = useAuth();
   const { data: patient, isLoading, isError } = usePatient(id);
   const tabs = TABS.filter((t) => hasRole(...t.roles));
-  const [tab, setTab] = useState<Tab>('atendimentos');
+  // ?aba=cobranca abre direto na aba (link do agendamento e do financeiro).
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => tabs.find((t) => t.id === params.get('aba'))?.id ?? 'atendimentos');
   const [editing, setEditing] = useState(false);
 
   if (isLoading) {
@@ -113,6 +117,7 @@ export function PatientDetailPage() {
 
       <Card className="p-5 sm:p-6">
         {tab === 'atendimentos' && <AppointmentsTab patientId={patient.id} />}
+        {tab === 'cobranca' && <PatientBillingPanel patientId={patient.id} />}
         {tab === 'prontuario' && <RecordsPanel patientId={patient.id} />}
         {tab === 'financeiro' && <FinanceTab patient={{ id: patient.id, name: patient.name }} />}
         {tab === 'mensagens' && <PatientMessagesPanel patient={patient} />}

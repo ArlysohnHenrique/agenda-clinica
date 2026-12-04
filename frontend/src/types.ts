@@ -41,8 +41,16 @@ export interface Patient {
   waPrefs: WaPrefs | null;
   anonymizedAt: string | null;
   archivedAt: string | null;
+  /** Valor da sessão deste paciente (preenche o agendamento). */
+  sessionPriceCents: number | null;
+  billingMode: BillingMode;
+  /** Dia da mensalidade (1 a 28). */
+  billingDay: number | null;
   createdAt: string;
 }
+
+/** Como o paciente paga: cada sessão, mensalidade (soma das sessões do mês) ou pacote pago antes. */
+export type BillingMode = 'PER_SESSION' | 'MONTHLY' | 'PACKAGE';
 
 export interface Paginated<T> {
   items: T[];
@@ -72,10 +80,14 @@ export interface Appointment {
   /** Resposta do paciente ao lembrete do WhatsApp. */
   patientReply: 'CONFIRMED' | 'CANCELED' | 'RESCHEDULE' | null;
   patientRepliedAt: string | null;
-  patient: { id: string; name: string; phone: string | null };
+  patient: { id: string; name: string; phone: string | null; billingMode: BillingMode };
   professional: { id: string; name: string; color: string };
   /** Recebimento ativo ligado ao atendimento: com algum item, está pago. */
   financialEntries: { id: string }[];
+  /** Sessão coberta por um pacote (pago ou ainda não). */
+  package: { id: string; sessions: number; paidAt: string | null } | null;
+  /** Mensalidade em aberto que inclui esta sessão. */
+  paymentItems: { payment: { period: string | null } }[];
 }
 
 /** Situação da conexão do usuário logado com o Google. */
@@ -241,11 +253,62 @@ export interface PaymentLink {
   whatsapp?: { sent: boolean; reason?: string };
 }
 
+export type ChargeKind = 'SESSION' | 'MONTHLY' | 'PACKAGE';
+
+/** Cobrança da mensalidade ou do pacote. */
+export interface Charge {
+  id: string;
+  kind: ChargeKind;
+  title: string | null;
+  status: 'PENDING' | 'PAID' | 'CANCELED' | 'EXPIRED';
+  baseCents: number;
+  pixCents: number;
+  cardCents: number;
+  url: string;
+  sessions: number;
+  createdAt: string;
+  paidAt: string | null;
+  patient: { id: string; name: string } | null;
+  whatsapp?: { sent: boolean; reason?: string };
+}
+
+export interface SessionPackage {
+  id: string;
+  sessions: number;
+  priceCents: number;
+  autoRenew: boolean;
+  paidAt: string | null;
+  canceledAt: string | null;
+  renewedAt: string | null;
+  createdAt: string;
+  professional: { id: string; name: string };
+  /** Sessões ligadas ao pacote (marcadas, realizadas ou faltas). */
+  scheduled: number;
+  /** Dessas, as que já aconteceram. */
+  used: number;
+  charge: Charge | null;
+}
+
+export interface PatientBilling {
+  sessionPriceCents: number | null;
+  billingMode: BillingMode;
+  billingDay: number | null;
+  paymentsEnabled: boolean;
+  nextMonthly: { date: string; sessions: number; totalCents: number } | null;
+  packages: SessionPackage[];
+  charges: Charge[];
+}
+
 export interface PublicPayment {
   clinicName: string;
   professionalName: string;
   patientFirstName: string;
-  startsAt: string;
+  kind: ChargeKind;
+  /** "Mensalidade de dezembro de 2026", "Pacote de 4 sessões" (null na cobrança de uma sessão). */
+  title: string | null;
+  startsAt: string | null;
+  /** Mensalidade: horários das sessões cobradas. */
+  sessions: string[];
   timezone: string;
   status: 'PENDING' | 'PAID' | 'CANCELED' | 'EXPIRED';
   pixCents: number;

@@ -33,6 +33,8 @@ const KIND_LABEL: Record<string, string> = {
   PAYMENT: 'Cobrança',
   MEETING_LINK: 'Link da sala',
   REMINDER_MANUAL: 'Lembrete (botão)',
+  MONTHLY_CHARGE: 'Mensalidade',
+  PACKAGE_CHARGE: 'Pacote',
 };
 
 const formatPhone = (digits: string) => {
