@@ -114,8 +114,12 @@ export interface MonthlySummary {
   appointments: { total: number; completed: number; canceled: number; noShow: number; attendanceRate: number | null };
 }
 
+/** Tipo do registro no prontuário (registro documental, Resolução CFP nº 01/2009). */
+export type RecordKind = 'ANAMNESIS' | 'EVOLUTION' | 'REFERRAL' | 'DOCUMENT' | 'NOTE';
+
 export interface ClinicalRecord {
   id: string;
+  kind: RecordKind;
   content: string;
   createdAt: string;
   appointment: { id: string; startsAt: string } | null;
@@ -172,7 +176,7 @@ export interface BookingConfirmation {
   professionalWhatsapp: string | null;
 }
 
-/** Dados profissionais impressos nos documentos (receituário, atestado, laudo, recibo). */
+/** Dados profissionais impressos nos documentos (declaração, atestado, relatório, laudo, parecer, recibo). */
 export interface ProfessionalProfile {
   id: string;
   name: string;

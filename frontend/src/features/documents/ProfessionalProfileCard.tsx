@@ -14,7 +14,7 @@ import type { ProfessionalProfile } from '@/types';
 import { DocumentFooter, DocumentHeader, DocumentSignature, DocumentWatermark } from './DocumentLetterhead';
 import { resizeImage } from './image';
 
-const COUNCILS = ['CRM', 'CRP', 'CRO', 'CREFITO', 'CRN', 'CRFa', 'COREN', 'CRF', 'CREF', 'CRBM'];
+const COUNCILS = ['CRP', 'CRM', 'CRN', 'CREFITO', 'CRFa', 'CRO', 'COREN', 'CREF'];
 const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 
 type FormData = Record<'docName' | 'specialty' | 'specialties' | 'councilType' | 'councilNumber' | 'councilState' | 'rqe' | 'docPhone' | 'docAddress' | 'docCity', string>;
@@ -80,7 +80,7 @@ export function ProfessionalProfileCard({ userId }: { userId: string }) {
       <h2 className="flex items-center gap-2 font-semibold text-slate-900">
         <FileText className="size-4 text-brand-600" /> Dados profissionais (documentos)
       </h2>
-      <p className="mt-1 text-sm text-slate-500">Aparecem no receituário, atestado, declaração, laudo e recibo.</p>
+      <p className="mt-1 text-sm text-slate-500">Aparecem na declaração, atestado, relatório, laudo, parecer e recibo.</p>
 
       <div className="mt-6 grid gap-8 xl:grid-cols-2">
         <form onSubmit={handleSubmit((data) => save.mutate(data))} className="space-y-4" noValidate>
@@ -94,7 +94,7 @@ export function ProfessionalProfileCard({ userId }: { userId: string }) {
             {...register('specialties', { validate: (v) => specialtiesError(v) ?? true })}
           />
           <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr_0.8fr]">
-            <Input label="Conselho" placeholder="CRM, CRP..." list="councils" maxLength={20} {...register('councilType')} />
+            <Input label="Conselho" placeholder="CRP" list="councils" maxLength={20} {...register('councilType')} />
             <Input label="Número do registro" placeholder="Ex.: 06/123456" maxLength={30} {...register('councilNumber')} />
             <Select label="UF" {...register('councilState')}>
               <option value="">—</option>
@@ -108,7 +108,6 @@ export function ProfessionalProfileCard({ userId }: { userId: string }) {
               <option key={c} value={c} />
             ))}
           </datalist>
-          <Input label="RQE (opcional)" hint="Registro de Qualificação de Especialista (médicos)" maxLength={30} {...register('rqe')} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Telefone do consultório" placeholder="(11) 99999-0000" maxLength={20} {...register('docPhone')} />
             <Input label="Cidade" placeholder="Ex.: São Paulo" hint="Sai na data: “São Paulo, 3 de dezembro de 2026”" maxLength={80} {...register('docCity')} />

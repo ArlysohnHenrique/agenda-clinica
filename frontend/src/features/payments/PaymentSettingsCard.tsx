@@ -192,7 +192,7 @@ export function PaymentSettingsCard() {
             <Input label="Taxa do cartão (%)" inputMode="decimal" value={cardFee} onChange={(e) => setCardFee(e.target.value)} error={percent(cardFee) === undefined ? 'De 0 a 20' : undefined} />
           </div>
           <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
-            Exemplo, consulta de {formatMoney(EXAMPLE_CENTS)}:{' '}
+            Exemplo, sessão de {formatMoney(EXAMPLE_CENTS)}:{' '}
             {passFees ? (
               <>
                 o paciente paga <strong>{formatMoney(grossUp(EXAMPLE_CENTS, pixBps))}</strong> no PIX ou <strong>{formatMoney(grossUp(EXAMPLE_CENTS, cardBps))}</strong> no

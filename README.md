@@ -178,9 +178,11 @@ O sistema verifica a cada 10 minutos e manda o lembrete `REMINDER_HOURS_BEFORE` 
 
 Cada profissional, em **Minha conta → Google Agenda**, gera um link e o adiciona no Google Agenda em *Outras agendas → Do URL*. A sincronização é de mão única (do sistema para o Google), e o Google atualiza assinaturas periodicamente, então mudanças podem levar algumas horas para aparecer. Em produção, defina `PUBLIC_API_URL` com o endereço público da API.
 
-### Documentos (receituário, atestado, declaração, laudo)
+### Documentos psicológicos (Resolução CFP nº 06/2019) e prontuário
 
-Em **Minha conta → Dados profissionais**, cada profissional preenche nome nos documentos, conselho (CRM, CRP...), número, UF, RQE, telefone, endereço, cidade, logo e assinatura digitalizada (PNG/JPG/WebP, reduzidos no navegador e guardados no banco). Na ficha do paciente, **Documentos** abre o receituário, atestado, declaração de comparecimento ou laudo já com cabeçalho, data por extenso, assinatura e rodapé, pronto para imprimir ou salvar em PDF. Ao imprimir, uma cópia vai para o prontuário (opcional). O recibo também usa o cabeçalho e a assinatura do profissional do lançamento.
+Em **Minha conta → Dados profissionais**, cada profissional preenche nome nos documentos, conselho (CRP), número, UF, telefone, endereço, cidade, logo e assinatura digitalizada (PNG/JPG/WebP, reduzidos no navegador e guardados no banco). Na ficha do paciente, **Documentos** abre a declaração, o atestado psicológico, o relatório psicológico, o laudo psicológico ou o parecer psicológico, com os itens que a Resolução CFP nº 06/2019 pede em cada um, já com cabeçalho, data por extenso, assinatura e rodapé, pronto para imprimir ou salvar em PDF. Ao imprimir, uma cópia vai para o prontuário (opcional).
+
+No **prontuário**, cada registro tem um tipo, seguindo o registro documental da Resolução CFP nº 01/2009: anamnese (com roteiro pronto), evolução da sessão, encaminhamento/encerramento, documento emitido ou outro registro. Os registros são criptografados, só quem escreveu lê, e não podem ser alterados nem apagados. O recibo também usa o cabeçalho e a assinatura do profissional do lançamento.
 
 A assinatura digitalizada não substitui assinatura eletrônica qualificada (ICP-Brasil), exigida em receitas de controle especial e documentos enviados apenas em formato digital.
 
@@ -207,7 +209,7 @@ Depois disso, o administrador de cada clínica clica em **Clínica → Pagamento
 
 **Colando o Access Token (alternativa, em "Avançado").** A clínica cria a própria aplicação no painel do Mercado Pago e cola o **Access Token** na mesma tela. Com a credencial de teste (`TEST-...`) dá para experimentar sem dinheiro de verdade. Opcional: em *Webhooks*, copie a **assinatura secreta** e cole junto, para o sistema conferir a assinatura de cada aviso.
 
-No atendimento com valor, **Cobrar pelo WhatsApp** gera o link `/pagar/<código>` e abre o WhatsApp com a mensagem pronta. O paciente escolhe PIX ou cartão e paga no Mercado Pago. O aviso de pagamento chega em `<PUBLIC_API_URL>/public/payments/mercadopago/<clínica>`, e o sistema **sempre consulta o pagamento na API do Mercado Pago** antes de dar baixa (um aviso falso não lança nada). Avisos repetidos não duplicam o lançamento. Com o repasse ligado, o valor de cada forma inclui a taxa (ex.: consulta de R$ 200,00 → R$ 202,00 no PIX e R$ 210,49 no cartão, com 0,99% e 4,98%). Estornos e contestações ainda não são tratados automaticamente.
+No atendimento com valor, **Cobrar pelo WhatsApp** gera o link `/pagar/<código>` e abre o WhatsApp com a mensagem pronta. O paciente escolhe PIX ou cartão e paga no Mercado Pago. O aviso de pagamento chega em `<PUBLIC_API_URL>/public/payments/mercadopago/<clínica>`, e o sistema **sempre consulta o pagamento na API do Mercado Pago** antes de dar baixa (um aviso falso não lança nada). Avisos repetidos não duplicam o lançamento. Com o repasse ligado, o valor de cada forma inclui a taxa (ex.: sessão de R$ 200,00 → R$ 202,00 no PIX e R$ 210,49 no cartão, com 0,99% e 4,98%). Estornos e contestações ainda não são tratados automaticamente.
 
 ### Confirmação de e-mail no cadastro (Brevo)
 

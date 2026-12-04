@@ -249,8 +249,19 @@ model Appointment {
 
 // Prontuário: cada registro é imutável (correções viram um novo registro).
 // O texto fica criptografado (AES-256-GCM) com a chave RECORDS_ENCRYPTION_KEY.
+// Tipo do registro no prontuário (registro documental da psicologia, Resolução CFP nº 01/2009):
+// anamnese/avaliação da demanda, evolução de cada sessão, encaminhamento ou encerramento, cópia de documento emitido.
+enum RecordKind {
+  ANAMNESIS
+  EVOLUTION
+  REFERRAL
+  DOCUMENT
+  NOTE
+}
+
 model ClinicalRecord {
   id            String   @id @default(uuid()) @db.Uuid
+  kind          RecordKind @default(NOTE)
   clinicId      String   @db.Uuid
   patientId     String   @db.Uuid
   authorId      String   @db.Uuid

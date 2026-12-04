@@ -127,6 +127,15 @@ describe('segurança da API (e2e)', () => {
       expect(other.body).toEqual([]);
     });
 
+    it('cada registro tem um tipo (anamnese, evolução...); sem tipo, vira "outro registro"', async () => {
+      await professional.post(`/api/patients/${patientA}/records`).set(H).send({ content: 'Anamnese do paciente', kind: 'ANAMNESIS' }).expect(201);
+      await professional.post(`/api/patients/${patientA}/records`).set(H).send({ content: 'x', kind: 'PRESCRIPTION' }).expect(400);
+      const mine = await professional.get(`/api/patients/${patientA}/records`).expect(200);
+      expect(mine.body.map((r: { kind: string }) => r.kind)).toEqual(['ANAMNESIS']);
+      const admin = await clinicA.get(`/api/patients/${patientA}/records`).expect(200);
+      expect(admin.body[0].kind).toBe('NOTE');
+    });
+
     it('a recepção não acessa o prontuário', async () => {
       await receptionist.get(`/api/patients/${patientA}/records`).expect(403);
       await receptionist.post(`/api/patients/${patientA}/records`).set(H).send({ content: 'x' }).expect(403);

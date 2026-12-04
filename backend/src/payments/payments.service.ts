@@ -442,7 +442,7 @@ export class PaymentsService {
           type: 'INCOME',
           amountCents: paidCents,
           method,
-          category: 'Consulta',
+          category: 'Sessão',
           description: 'Pago pelo link (Mercado Pago)',
           date,
           patientId: appointment.patientId,

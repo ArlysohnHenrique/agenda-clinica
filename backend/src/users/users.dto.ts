@@ -122,10 +122,10 @@ export class UpdateProfessionalProfileDto {
   @MaxLength(60, { each: true, message: 'Cada especialidade pode ter até 60 caracteres' })
   specialties?: string[];
 
-  /** Sigla do conselho: CRM, CRP, CRO, CREFITO, CRN, CRFa... */
+  /** Sigla do conselho: CRP (psicologia) ou outro (CRM, CRN, CREFITO...). */
   @IsOptional()
   @OptionalText()
-  @Matches(/^[A-Za-zÀ-ú -]{2,20}$/, { message: 'Conselho inválido (use a sigla, ex.: CRM, CRP)' })
+  @Matches(/^[A-Za-zÀ-ú -]{2,20}$/, { message: 'Conselho inválido (use a sigla, ex.: CRP)' })
   councilType?: string | null;
 
   @IsOptional()

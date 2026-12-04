@@ -14,7 +14,7 @@ import { queryKeys, useTeam } from '@/lib/queries';
 import type { EntryType, FinancialEntry, PaymentMethod } from '@/types';
 
 const METHODS = Object.keys(METHOD_LABEL) as PaymentMethod[];
-export const INCOME_CATEGORIES = ['Consulta', 'Sessão', 'Avaliação', 'Retorno', 'Procedimento', 'Pacote', 'Outros'];
+export const INCOME_CATEGORIES = ['Sessão', 'Avaliação psicológica', 'Pacote de sessões', 'Supervisão', 'Documento psicológico', 'Outros'];
 export const EXPENSE_CATEGORIES = ['Aluguel', 'Salários', 'Impostos', 'Materiais', 'Sistemas e assinaturas', 'Marketing', 'Contas (água, luz, internet)', 'Outros'];
 
 const schema = z.object({
@@ -93,7 +93,7 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
           type: preset.type ?? 'INCOME',
           amount: centsToInput(preset.amountCents),
           method: preset.method ?? 'PIX',
-          category: preset.type === 'EXPENSE' ? '' : 'Consulta',
+          category: preset.type === 'EXPENSE' ? '' : 'Sessão',
           description: '',
           date: format(new Date(), 'yyyy-MM-dd'),
           professionalId: preset.professionalId ?? '',

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { RecordKind } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { decryptText, encryptText } from '../common/crypto';
@@ -9,6 +10,7 @@ import { CreateRecordDto } from './records.dto';
 
 export interface RecordView {
   id: string;
+  kind: RecordKind;
   content: string;
   createdAt: Date;
   appointment: { id: string; startsAt: Date } | null;
@@ -37,7 +39,7 @@ export class RecordsService {
     await this.ensurePatient(actor, patientId);
     const rows = await this.prisma.clinicalRecord.findMany({
       where: { clinicId: actor.clinicId, patientId, authorId: actor.id },
-      select: { id: true, contentEnc: true, createdAt: true, appointment: { select: { id: true, startsAt: true } } },
+      select: { id: true, kind: true, contentEnc: true, createdAt: true, appointment: { select: { id: true, startsAt: true } } },
       orderBy: { createdAt: 'desc' },
     });
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'VIEW', entity: 'ClinicalRecord', entityId: patientId });
@@ -59,9 +61,10 @@ export class RecordsService {
         patientId,
         authorId: actor.id,
         appointmentId: dto.appointmentId,
+        kind: dto.kind ?? RecordKind.NOTE,
         contentEnc: encryptText(dto.content, this.key),
       },
-      select: { id: true, createdAt: true, appointment: { select: { id: true, startsAt: true } } },
+      select: { id: true, kind: true, createdAt: true, appointment: { select: { id: true, startsAt: true } } },
     });
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE', entity: 'ClinicalRecord', entityId: row.id });
     return { ...row, content: dto.content };

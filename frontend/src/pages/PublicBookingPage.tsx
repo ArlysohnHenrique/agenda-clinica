@@ -330,7 +330,7 @@ function BookingForm({
     return (
       <div className="space-y-4">
         <div className="rounded-xl bg-slate-50 p-4 text-center">
-          <p className="text-sm text-slate-600">Valor da consulta</p>
+          <p className="text-sm text-slate-600">Valor da sessão</p>
           <p className="text-2xl font-semibold text-slate-900">{formatMoney(payablePrice)}</p>
         </div>
         <p className="text-center font-medium text-slate-900">Deseja pagar agora?</p>

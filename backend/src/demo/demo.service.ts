@@ -14,7 +14,7 @@ const PATIENT_NAMES = [
   'Felipe Andrade', 'Gabriela Nunes', 'Henrique Barros', 'Isabela Teixeira', 'João Pedro Alves',
 ];
 const RECORD_TEXT =
-  'Registro fictício de demonstração.\n\nQueixa: ansiedade em situações de trabalho.\nConduta: psicoeducação e técnicas de respiração.\nPlano: manter sessões semanais.';
+  'Registro fictício de demonstração.\n\nTemas trabalhados: ansiedade em situações de trabalho.\nIntervenções: psicoeducação e técnicas de respiração.\nPróxima sessão: retomar o registro de pensamentos.';
 const BRT_OFFSET_HOURS = 3; // America/Sao_Paulo (sem horário de verão)
 
 /** Horário de Brasília `days` dias a partir de hoje. */
@@ -134,11 +134,11 @@ export class DemoService {
         const rafael = await tx.user.create({
           data: {
             clinicId,
-            name: 'Dr. Rafael Moreira',
+            name: 'Rafael Moreira',
             email: `rafael.${clinicId.slice(0, 8)}@agenda-clinica.demo`,
             role: 'PROFESSIONAL',
-            specialty: 'Nutricionista',
-            specialties: ['Nutrição clínica', 'Nutrição esportiva'],
+            specialty: 'Psicólogo',
+            specialties: ['Terapia de casal', 'Orientação profissional'],
             color: '#0f766e',
             passwordHash: randomPassword,
           },
@@ -208,7 +208,7 @@ export class DemoService {
                 type: 'INCOME' as const,
                 amountCents: a.priceCents,
                 method: methods[i % methods.length],
-                category: 'Consulta',
+                category: 'Sessão',
                 date: brtDate(a.startsAt),
                 patientId: a.patientId,
                 appointmentId: a.id,
@@ -237,7 +237,7 @@ export class DemoService {
           data: done
             .filter((a) => a.professionalId === ownerId)
             .slice(0, 4)
-            .map((a) => ({ clinicId, patientId: a.patientId, authorId: ownerId, appointmentId: a.id, contentEnc: encryptText(RECORD_TEXT, this.recordsKey) })),
+            .map((a) => ({ clinicId, patientId: a.patientId, authorId: ownerId, appointmentId: a.id, kind: 'EVOLUTION' as const, contentEnc: encryptText(RECORD_TEXT, this.recordsKey) })),
         });
       },
       { timeout: 60_000 },

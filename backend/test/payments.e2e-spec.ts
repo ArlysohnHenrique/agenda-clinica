@@ -233,7 +233,7 @@ describe('cobrança por link com Mercado Pago (e2e, Mercado Pago simulado)', () 
 
     const entries = await prisma.financialEntry.findMany({ where: { appointmentId }, orderBy: { type: 'asc' } });
     expect(entries.map((e) => [e.type, e.amountCents, e.method, e.category])).toEqual([
-      ['INCOME', 20200, 'PIX', 'Consulta'],
+      ['INCOME', 20200, 'PIX', 'Sessão'],
       ['EXPENSE', 200, 'OTHER', 'Taxas de pagamento'],
     ]);
     expect(entries[0].patientId).toBe(patientId);

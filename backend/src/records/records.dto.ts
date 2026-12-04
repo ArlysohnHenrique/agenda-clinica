@@ -1,4 +1,5 @@
-import { IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { RecordKind } from '@prisma/client';
+import { IsEnum, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { Trim } from '../common/validation';
 
 export class CreateRecordDto {
@@ -10,4 +11,9 @@ export class CreateRecordDto {
   @IsOptional()
   @IsUUID('4')
   appointmentId?: string;
+
+  /** Anamnese, evolução da sessão, encaminhamento/encerramento, documento emitido ou outro registro. */
+  @IsOptional()
+  @IsEnum(RecordKind, { message: 'Tipo de registro inválido' })
+  kind?: RecordKind;
 }
