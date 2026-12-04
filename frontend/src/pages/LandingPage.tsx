@@ -27,7 +27,7 @@ const FEATURES = [
   {
     icon: CalendarClock,
     title: 'Agendamento online',
-    text: 'Link próprio para o paciente marcar a sessão, pagar na hora ou depois e avisar você pelo WhatsApp.',
+    text: 'Link próprio para o paciente marcar a sessão, pagar na hora ou depois; você recebe o aviso no seu WhatsApp.',
   },
   {
     icon: ClipboardList,

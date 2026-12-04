@@ -51,8 +51,6 @@ export interface BookingConfirmation {
   priceCents: number | null;
   /** Token da página /pagar quando o paciente escolheu pagar agora. */
   paymentToken: string | null;
-  /** WhatsApp do profissional para o paciente avisar que agendou. */
-  professionalWhatsapp: string | null;
   /** O profissional aprova antes: o horário fica reservado até ele decidir (pagamento só depois). */
   pendingApproval: boolean;
 }
@@ -113,7 +111,7 @@ export class BookingService {
     if (dto.website) {
       // Robô: fingimos sucesso para não ensinar a ele como contornar.
       this.logger.warn(`Agendamento descartado (honeypot) na clínica ${clinic.id}`);
-      return { startsAt, endsAt: startsAt, professionalName: '', priceCents: null, paymentToken: null, professionalWhatsapp: null, pendingApproval: false };
+      return { startsAt, endsAt: startsAt, professionalName: '', priceCents: null, paymentToken: null, pendingApproval: false };
     }
 
     await this.assertBookingLimits(clinic.id, dto.phone);
@@ -158,6 +156,8 @@ export class BookingService {
     await syncPatientPackages(this.prisma, appointment.patientId);
     if (pendingApproval) await this.whatsapp.onBookingRequested(appointment.id);
     else await this.whatsapp.onBooked(appointment.id);
+    // O profissional recebe o aviso pelo WhatsApp do sistema (sai alguns minutos depois, já com a situação do pagamento).
+    await this.whatsapp.notifyProfessional(appointment.id);
 
     // A cobrança fica fora da transação: se falhar, o horário continua marcado (e "A receber").
     // Com aprovação, o pagamento só depois de aprovado (pelo link pessoal do paciente).
@@ -174,7 +174,6 @@ export class BookingService {
       professionalName: appointment.professional.name,
       priceCents: appointment.priceCents,
       paymentToken,
-      professionalWhatsapp: appointment.professional.whatsappPhone,
       pendingApproval,
     };
   }

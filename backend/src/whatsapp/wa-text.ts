@@ -105,6 +105,9 @@ export interface MessageContext {
   formUrl?: string;
   /** Link pessoal do paciente. */
   portalUrl?: string;
+  /** Aviso ao profissional: celular do paciente e a situação (aprovação ou pagamento). */
+  patientPhone?: string | null;
+  situation?: string;
 }
 
 /** "03/12, 10/12 e 17/12" */
@@ -150,5 +153,8 @@ export function templateValues(ctx: MessageContext, options: 'full' | 'short' = 
     values.link_formulario = ctx.formUrl;
   }
   if (ctx.portalUrl) values.link_paciente = ctx.portalUrl;
+  values.paciente = ctx.patientName.trim();
+  values.celular_paciente = ctx.patientPhone ? formatPhoneBR(ctx.patientPhone) : '';
+  values.situacao = ctx.situation ?? '';
   return values;
 }

@@ -157,7 +157,7 @@ describe('agendamento online (e2e)', () => {
     const res = await book(slots[4], PHONE, { payNow: true, minutes: 30, cpf: CPF_JOANA, name: 'Joana Agendada' }).expect(201);
     expect(res.body.priceCents).toBe(5000);
     expect(new Date(res.body.endsAt).getTime() - new Date(res.body.startsAt).getTime()).toBe(30 * 60_000);
-    expect(res.body.professionalWhatsapp).toBe('(11) 98888-7777');
+    expect(res.body).not.toHaveProperty('professionalWhatsapp');
     expect(res.body.paymentToken).toEqual(expect.any(String));
 
     const page = await server().get(`/api/public/payments/${res.body.paymentToken}`).expect(200);

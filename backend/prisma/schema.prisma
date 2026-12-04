@@ -607,6 +607,8 @@ enum WaKind {
   WAITLIST_OFFER
   // Link pessoal do paciente
   PORTAL_LINK
+  // Aviso ao profissional: o paciente agendou (ou pediu horário) pelo site
+  PRO_NEW_BOOKING
 }
 
 enum WaStatus {

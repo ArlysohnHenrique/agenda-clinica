@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "WaKind" ADD VALUE 'PRO_NEW_BOOKING';

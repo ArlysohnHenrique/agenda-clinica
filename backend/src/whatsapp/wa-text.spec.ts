@@ -153,6 +153,17 @@ describe('textos padrão', () => {
     }
   });
 
+  it('aviso ao profissional traz o paciente, o celular e a situação', () => {
+    const [text] = all('PRO_NEW_BOOKING', { ...ctx, patientPhone: '11966661234', situation: 'Pagamento: vai pagar depois.' });
+    expect(text).toContain('*Ana Beatriz Souza*');
+    expect(text).toContain('amanhã (sábado, 05/12) às 14:30');
+    expect(text).toContain('Celular: (11) 96666-1234');
+    expect(text).toContain('Pagamento: vai pagar depois.');
+    expect(text).not.toMatch(/\{\w+\}/);
+    // Sem situação (sessão sem valor), o bloco some sem deixar linhas vazias.
+    expect(all('PRO_NEW_BOOKING', { ...ctx, patientPhone: '11966661234' })[0]).not.toMatch(/\n{3}/);
+  });
+
   it('sem telefone da clínica, o bloco de contato some sem deixar linha vazia', () => {
     const text = all('CANCELED', { ...ctx, contactPhone: null })[0];
     expect(text).not.toContain('Para falar');

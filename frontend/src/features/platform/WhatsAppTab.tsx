@@ -41,6 +41,7 @@ const KIND_LABEL: Record<string, string> = {
   BOOKING_DECLINED: 'Pedido recusado',
   WAITLIST_OFFER: 'Lista de espera',
   PORTAL_LINK: 'Link do paciente',
+  PRO_NEW_BOOKING: 'Aviso ao profissional',
 };
 
 const formatPhone = (digits: string) => {

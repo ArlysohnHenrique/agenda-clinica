@@ -37,6 +37,7 @@ const STALE_AFTER: Partial<Record<WaKind, number>> = {
   BOOKING_DECLINED: 12 * HOUR,
   WAITLIST_OFFER: 3 * HOUR,
   PORTAL_LINK: 2 * HOUR,
+  PRO_NEW_BOOKING: 12 * HOUR,
 };
 /** Mensagens que a equipe manda na hora, por um botão (não dependem das mensagens automáticas ligadas). */
 const ON_DEMAND: WaKind[] = [
@@ -54,7 +55,7 @@ const ON_DEMAND: WaKind[] = [
  * Mensagens que respondem a algo que o paciente ou a equipe fez (pedido de horário, lista de espera, botões):
  * não dependem das mensagens automáticas ligadas na clínica, só do plano e da autorização do paciente.
  */
-const TRANSACTIONAL = [...ON_DEMAND, WaKind.BOOKING_PENDING, WaKind.WAITLIST_OFFER] as const;
+const TRANSACTIONAL = [...ON_DEMAND, WaKind.BOOKING_PENDING, WaKind.WAITLIST_OFFER, WaKind.PRO_NEW_BOOKING] as const;
 type TransactionalKind =
   | 'PAYMENT'
   | 'MEETING_LINK'
@@ -66,7 +67,8 @@ type TransactionalKind =
   | 'BOOKING_DECLINED'
   | 'PORTAL_LINK'
   | 'BOOKING_PENDING'
-  | 'WAITLIST_OFFER';
+  | 'WAITLIST_OFFER'
+  | 'PRO_NEW_BOOKING';
 const isTransactional = (kind: WaKind): kind is TransactionalKind => (TRANSACTIONAL as readonly WaKind[]).includes(kind);
 /** Mensagens que levam o link pessoal do paciente. */
 const PORTAL_KINDS: WaKind[] = [WaKind.BOOKING_APPROVED, WaKind.WAITLIST_OFFER, WaKind.PORTAL_LINK];
@@ -75,6 +77,8 @@ const CHARGE_KINDS: WaKind[] = [WaKind.PAYMENT, WaKind.MONTHLY_CHARGE, WaKind.PA
 const REMINDER_KINDS: WaKind[] = [WaKind.REMINDER_24H, WaKind.REMINDER_2H, WaKind.REMINDER_MANUAL];
 /** Mensagem pedida por um botão é enviada na hora pela própria requisição; a rodada de envio só pega as que ficaram para trás. */
 const PAYMENT_GRACE_MS = 2 * 60_000;
+/** O aviso ao profissional espera uns minutos: quem escolheu pagar agora já costuma ter pago. */
+const PRO_NOTICE_DELAY_MS = 3 * 60_000;
 
 export interface SendNowResult {
   sent: boolean;
@@ -197,6 +201,28 @@ export class WaOutboxService implements OnModuleInit {
   /** Pedido feito pelo site com profissional que aprova antes: avisa que o horário ficou reservado. */
   async onBookingRequested(appointmentId: string): Promise<void> {
     await this.enqueueFor([appointmentId], (a) => ({ kind: WaKind.BOOKING_PENDING, dedupeKey: `BOOKING_PENDING:${a.id}` }), false);
+  }
+
+  /**
+   * Avisa o profissional (WhatsApp cadastrado em Minha conta) que o paciente marcou ou pediu um horário pelo site.
+   * Vai para o profissional, não para o paciente: não depende da autorização do paciente.
+   */
+  async notifyProfessional(appointmentId: string): Promise<void> {
+    if (!this.active) return;
+    try {
+      const now = new Date();
+      const a = await this.prisma.appointment.findFirst({
+        where: { id: appointmentId, clinic: clinicPlanValid(now), professional: { whatsappPhone: { not: null } } },
+        select: { id: true, clinicId: true, patientId: true },
+      });
+      if (!a) return;
+      await this.prisma.whatsAppMessage.createMany({
+        data: [{ clinicId: a.clinicId, patientId: a.patientId, appointmentId: a.id, kind: WaKind.PRO_NEW_BOOKING, dedupeKey: `PRO_NEW_BOOKING:${a.id}` }],
+        skipDuplicates: true,
+      });
+    } catch (error) {
+      this.logger.warn(`Falha ao anotar aviso ao profissional: ${(error as Error).message}`);
+    }
   }
 
   /** Pedido não aprovado a tempo (cancelado pelo sistema): avisa o paciente pela fila. */
@@ -530,7 +556,13 @@ export class WaOutboxService implements OnModuleInit {
     let sent = 0;
     try {
       const queued = await this.prisma.whatsAppMessage.findMany({
-        where: { status: 'PENDING', NOT: { kind: { in: ON_DEMAND }, createdAt: { gt: new Date(Date.now() - PAYMENT_GRACE_MS) } } },
+        where: {
+          status: 'PENDING',
+          NOT: [
+            { kind: { in: ON_DEMAND }, createdAt: { gt: new Date(Date.now() - PAYMENT_GRACE_MS) } },
+            { kind: WaKind.PRO_NEW_BOOKING, createdAt: { gt: new Date(Date.now() - PRO_NOTICE_DELAY_MS) } },
+          ],
+        },
         include: messageInclude,
         orderBy: { createdAt: 'asc' },
         take: BATCH,
@@ -635,8 +667,10 @@ export class WaOutboxService implements OnModuleInit {
     if (PORTAL_KINDS.includes(message.kind)) {
       ctx.portalUrl = portalUrl(this.config.get('FRONTEND_URL', { infer: true }), await ensurePortalToken(this.prisma, message.patientId));
     }
+    const toProfessional = message.kind === 'PRO_NEW_BOOKING';
+    if (toProfessional) ctx = { ...ctx, patientPhone: message.patient.phone, situation: await this.bookingSituation(message) };
     const text = this.templates.render(this.templateKey(message), templateValues(ctx, message.kind === 'REMINDER_2H' ? 'short' : 'full'));
-    const to = toInternationalBR(message.patient.phone ?? '');
+    const to = toInternationalBR((toProfessional ? message.appointment?.professional.whatsappPhone : message.patient.phone) ?? '');
     try {
       if (!to) throw new Error('Telefone inválido para WhatsApp');
       const jid = await this.connection.resolveJid(to);
@@ -644,7 +678,8 @@ export class WaOutboxService implements OnModuleInit {
       await this.connection.sendText(jid, text);
       await this.prisma.whatsAppMessage.update({
         where: { id: message.id },
-        data: { status: 'SENT', jid, sentAt: new Date(), asksReply: !!ctx.askConfirmation, error: null },
+        // O aviso ao profissional não guarda o endereço: a conversa com ele não é tratada como resposta de paciente.
+        data: { status: 'SENT', jid: toProfessional ? null : jid, sentAt: new Date(), asksReply: !!ctx.askConfirmation, error: null },
       });
       if (message.appointmentId && REMINDER_KINDS.includes(message.kind)) {
         await this.prisma.appointment.update({ where: { id: message.appointmentId }, data: { reminderSentAt: new Date(), reminderError: null } });
@@ -666,6 +701,12 @@ export class WaOutboxService implements OnModuleInit {
     if (stale && now.getTime() - m.createdAt.getTime() > stale) return 'Expirou (WhatsApp estava desconectado)';
     const { clinic, patient, appointment } = m;
     if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) return 'Plano sem lembretes';
+    if (m.kind === 'PRO_NEW_BOOKING') {
+      if (!appointment) return 'Atendimento não existe mais';
+      if (!appointment.professional.whatsappPhone) return 'Profissional sem WhatsApp cadastrado';
+      if (appointment.status === AppointmentStatus.CANCELED) return 'Atendimento cancelado';
+      return appointment.startsAt <= now ? 'Horário já passou' : null;
+    }
     if (isTransactional(m.kind)) {
       // Resposta a algo que o paciente ou a equipe fez: não depende das mensagens automáticas ligadas.
       if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
@@ -724,6 +765,29 @@ export class WaOutboxService implements OnModuleInit {
       meetingUrl: a?.videoCall ? a.meetingUrl : null,
       askConfirmation,
     };
+  }
+
+  /** Aviso ao profissional: aguardando aprovação (com o link do sistema) ou como fica o pagamento. */
+  private async bookingSituation(m: QueuedMessage): Promise<string> {
+    if (m.appointment?.status === AppointmentStatus.PENDING) {
+      return `⏳ Aguardando a sua aprovação. Aprove ou recuse no sistema:\n${this.config.get('FRONTEND_URL', { infer: true })}`;
+    }
+    const appointment = m.appointmentId
+      ? await this.prisma.appointment.findUnique({
+          where: { id: m.appointmentId },
+          select: {
+            priceCents: true,
+            packageId: true,
+            payments: { where: { status: { in: ['PENDING', 'PAID'] } }, select: { status: true } },
+            paymentItems: { where: { payment: { status: 'PAID' } }, select: { paymentId: true }, take: 1 },
+          },
+        })
+      : null;
+    if (!appointment) return '';
+    if (appointment.payments.some((p) => p.status === 'PAID') || appointment.paymentItems.length) return 'Pagamento: já pago pelo link. ✅';
+    if (appointment.packageId) return 'Pagamento: sessão do pacote do paciente.';
+    if (appointment.payments.length) return 'Pagamento: o paciente abriu o link para pagar, mas ainda não concluiu.';
+    return appointment.priceCents ? 'Pagamento: vai pagar depois.' : '';
   }
 
   /** Qual modelo de texto usar (o cancelamento da repetição inteira tem texto próprio; o lembrete do botão usa o de 24h). */

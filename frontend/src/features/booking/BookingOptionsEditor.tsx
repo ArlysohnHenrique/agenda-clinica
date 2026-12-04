@@ -16,8 +16,8 @@ export function BookingOptionsEditor() {
     <div className="mt-6 border-t border-slate-100 pt-5">
       <h3 className="text-sm font-semibold text-slate-900">Duração, valores e aviso</h3>
       <p className="mb-4 mt-1 text-sm text-slate-500">
-        O paciente escolhe entre 30 minutos e 1 hora (só aparecem as durações com valor), pode pagar na hora e depois é levado ao WhatsApp do profissional
-        para avisar que agendou.
+        O paciente escolhe entre 30 minutos e 1 hora (só aparecem as durações com valor) e pode pagar na hora. O profissional recebe o aviso do novo
+        agendamento no WhatsApp abaixo, enviado pelo WhatsApp do sistema.
       </p>
       <div className="space-y-4">
         {professionals.map((p) => (
@@ -83,6 +83,7 @@ function ProfessionalRow({ options, showName }: { options: BookingOptions; showN
       </div>
       <Input
         label="WhatsApp para os avisos"
+        hint="Recebe o aviso de cada agendamento pelo site. Também aparece para o paciente como contato."
         type="tel"
         inputMode="tel"
         placeholder="(11) 99999-0000"

@@ -22,6 +22,7 @@ export const TEMPLATE_KEYS = [
   'BOOKING_DECLINED',
   'WAITLIST_OFFER',
   'PORTAL_LINK',
+  'PRO_NEW_BOOKING',
   'REPLY_CONFIRMED',
   'REPLY_CANCELED',
   'REPLY_RESCHEDULE',
@@ -63,6 +64,12 @@ export const PLACEHOLDERS = {
   formulario: { label: 'Nome do formulário', example: 'Ficha de anamnese' },
   link_formulario: { label: 'Link para responder o formulário', example: 'https://exemplo.com/formulario/abc123' },
   link_paciente: { label: 'Link pessoal do paciente (ver, remarcar, cancelar e pagar as sessões)', example: 'https://exemplo.com/paciente/abc123' },
+  paciente: { label: 'Nome completo do paciente', example: 'Ana Beatriz Souza' },
+  celular_paciente: { label: 'Celular do paciente', example: '(32) 99958-2048' },
+  situacao: {
+    label: 'Bloco com a situação: aguardando aprovação (com o link do sistema) ou como fica o pagamento',
+    example: 'Pagamento: já pago pelo link. ✅',
+  },
 } satisfies Record<string, PlaceholderDef>;
 export type Placeholder = keyof typeof PLACEHOLDERS;
 
@@ -233,6 +240,15 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
     required: ['link_paciente'],
     defaults: [
       `Olá, {nome}! Este é o seu link pessoal da {clinica}: por ele você vê as suas sessões, remarca, cancela e paga.\n{link_paciente}\n\nNão compartilhe este link.\n\n${FOOTER}`,
+    ],
+  },
+  PRO_NEW_BOOKING: {
+    label: 'Aviso ao profissional: agendamento pelo site',
+    description:
+      'Vai para o WhatsApp do profissional (cadastrado em Minha conta) alguns minutos depois que o paciente marca ou pede um horário pelo site, já com a situação do pagamento.',
+    placeholders: ['paciente', 'celular_paciente', 'clinica', 'profissional', 'dia', 'data', 'hora', 'situacao'],
+    defaults: [
+      '📅 *Novo agendamento pelo site*\n\n*{paciente}*\n{dia} às {hora}\nCelular: {celular_paciente}\n\n{situacao}\n\n_Mensagem automática · {clinica}_',
     ],
   },
   REPLY_CONFIRMED: {

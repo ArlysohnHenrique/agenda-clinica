@@ -208,7 +208,6 @@ export interface BookingConfirmation {
   priceCents: number | null;
   /** Token da página /pagar quando o paciente escolheu pagar agora. */
   paymentToken: string | null;
-  professionalWhatsapp: string | null;
   /** O profissional aprova antes: o horário fica reservado até a resposta. */
   pendingApproval: boolean;
 }

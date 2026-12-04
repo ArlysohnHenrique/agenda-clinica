@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { clsx } from 'clsx';
-import { ArrowLeft, CalendarCheck, Clock, CreditCard, MessageCircle, Stethoscope } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowLeft, CalendarCheck, Clock, CreditCard, Stethoscope } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 import { z } from 'zod';
@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Input } from '@/components/ui/Field';
 import { Spinner } from '@/components/ui/Spinner';
 import { addDays, dayLabel, todayIn } from '@/features/booking/days';
-import { buildBookingNotice, saveBookingNotice, type BookingNotice } from '@/features/booking/notice';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { isValidCpf } from '@/lib/validation';
@@ -34,13 +33,6 @@ const schema = z.object({
 });
 type FormData = z.infer<typeof schema>;
 
-interface Confirmation extends BookingConfirmation {
-  notice: BookingNotice | null;
-}
-
-/** Tempo para o paciente ler a confirmação antes de ir ao WhatsApp. */
-const WHATSAPP_DELAY_MS = 2500;
-
 /** Página pública: o paciente escolhe profissional, dia e horário, e informa os dados. */
 export function PublicBookingPage() {
   const { slug = '' } = useParams();
@@ -55,16 +47,8 @@ export function PublicBookingPage() {
   const [minutes, setMinutes] = useState<DurationOption['minutes'] | null>(null);
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
-  const [done, setDone] = useState<Confirmation | null>(null);
+  const [done, setDone] = useState<BookingConfirmation | null>(null);
   const navigate = useNavigate();
-
-  // Agendou sem pagar agora: mostra a confirmação e leva ao WhatsApp do profissional.
-  const laterLink = done?.notice?.later;
-  useEffect(() => {
-    if (!laterLink) return;
-    const timer = window.setTimeout(() => window.location.assign(laterLink), WHATSAPP_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [laterLink]);
 
   const days = useMemo(() => {
     if (!clinic) return [];
@@ -115,17 +99,6 @@ export function PublicBookingPage() {
             </p>
           )}
           {done.priceCents && !done.pendingApproval ? <p className="mt-2 text-sm text-amber-700">Valor de {formatMoney(done.priceCents)} a pagar.</p> : null}
-          {done.notice && (
-            <div className="mt-6 space-y-2">
-              <p className="text-sm text-slate-600">Abrindo o WhatsApp para você avisar {done.professionalName}…</p>
-              <a
-                href={done.notice.later}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700"
-              >
-                <MessageCircle className="size-4" /> Avisar pelo WhatsApp
-              </a>
-            </div>
-          )}
           <p className="mt-4 text-sm text-slate-500">
             {done.pendingApproval ? 'Se não houver resposta até 2 horas antes, o pedido é cancelado automaticamente.' : 'Se precisar remarcar ou cancelar, entre em contato com a clínica.'}
           </p>
@@ -255,19 +228,8 @@ export function PublicBookingPage() {
             // Com aprovação, o pagamento só vem depois que o profissional aceitar.
             payablePrice={clinic.acceptsPayments && !professional?.needsApproval ? (option?.priceCents ?? null) : null}
             needsApproval={!!professional?.needsApproval}
-            onBooked={(result, patientName) => {
-              const notice = buildBookingNotice({
-                phone: result.professionalWhatsapp,
-                professionalName: result.professionalName,
-                patientName,
-                when: `${fullFmt?.format(new Date(result.startsAt)) ?? ''}${option ? ` (${durationLabel(option.minutes)})` : ''}`,
-              });
-              if (result.paymentToken) {
-                // Vai pagar: o aviso pelo WhatsApp acontece na volta do pagamento.
-                if (notice) saveBookingNotice(result.paymentToken, notice);
-                navigate(`/pagar/${result.paymentToken}`);
-              } else setDone({ ...result, notice });
-            }}
+            // O profissional é avisado pelo WhatsApp do sistema (não depende do celular do paciente).
+            onBooked={(result) => (result.paymentToken ? navigate(`/pagar/${result.paymentToken}`) : setDone(result))}
             onSlotTaken={() => {
               setSlot('');
               void slotsQuery.refetch();
@@ -295,7 +257,7 @@ function BookingForm({
   minutes: number | null;
   payablePrice: number | null;
   needsApproval: boolean;
-  onBooked: (c: BookingConfirmation, patientName: string) => void;
+  onBooked: (c: BookingConfirmation) => void;
   onSlotTaken: () => void;
 }) {
   const [error, setError] = useState('');
@@ -313,7 +275,7 @@ function BookingForm({
   const mutation = useMutation({
     mutationFn: ({ data, payNow }: { data: FormData; payNow: boolean }) =>
       api.post<BookingConfirmation>(`/public/booking/${encodeURIComponent(slug)}/appointments`, { ...data, professionalId, startsAt, payNow, ...(minutes && { minutes }) }),
-    onSuccess: (result, { data }) => onBooked(result, data.name),
+    onSuccess: (result) => onBooked(result),
     onError: (e) => {
       setAskPayment(null);
       if (e instanceof ApiError && e.status === 409) {

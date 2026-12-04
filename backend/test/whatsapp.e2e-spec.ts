@@ -18,6 +18,16 @@ const unique = Date.now().toString(36);
 const HOUR = 3_600_000;
 const TZ = 'America/Sao_Paulo';
 
+function makeCpf(seed: number): string {
+  const base = String(100_000_000 + ((Date.now() + seed * 7919) % 899_999_999)).slice(0, 9).split('').map(Number);
+  const digit = (nums: number[]) => {
+    const rest = (nums.reduce((sum, n, i) => sum + n * (nums.length + 1 - i), 0) * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  const d1 = digit(base);
+  return [...base, d1, digit([...base, d1])].join('');
+}
+
 describe('WhatsApp embutido (e2e)', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
@@ -320,6 +330,45 @@ describe('WhatsApp embutido (e2e)', () => {
     await outbox.drain();
     const canceled = await admin.post(`/api/appointments/${id}/whatsapp/reminder`).set(H).expect(200);
     expect(canceled.body).toMatchObject({ sent: false, reason: expect.stringContaining('não está marcado') });
+  });
+
+  it('agendamento pelo site: o profissional recebe o aviso pelo WhatsApp do sistema', async () => {
+    const server = () => request(app.getHttpServer());
+    const slug = `zap-${unique}`;
+    await admin.patch('/api/clinic').set(H).send({ slug, onlineBookingEnabled: true }).expect(200);
+    const items = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startMinute: 8 * 60, endMinute: 18 * 60, slotMinutes: 60 }));
+    await admin.put(`/api/users/${adminId}/availability`).set(H).send({ items }).expect(200);
+    await admin.put(`/api/clinic/booking-options/${adminId}`).set(H).send({ price30Cents: null, price60Cents: 15000, whatsappPhone: '(11) 98888-7777' }).expect(200);
+
+    const date = zonedParts(new Date(Date.now() + 3 * 24 * HOUR), TZ).ymd;
+    const slots = (await server().get(`/api/public/booking/${slug}/slots`).query({ professionalId: adminId, date, minutes: '60' }).expect(200)).body as string[];
+    const res = await server()
+      .post(`/api/public/booking/${slug}/appointments`)
+      .set(H)
+      .send({ professionalId: adminId, startsAt: slots[0], minutes: 60, name: 'Joana Site', cpf: makeCpf(77), phone: '11966661234', consent: true })
+      .expect(201);
+    // O paciente não recebe mais o WhatsApp do profissional para avisar por conta própria.
+    expect(res.body).not.toHaveProperty('professionalWhatsapp');
+    const appt = await prisma.appointment.findFirstOrThrow({ where: { clinicId, startsAt: new Date(slots[0]) } });
+    const notice = () => prisma.whatsAppMessage.findFirstOrThrow({ where: { appointmentId: appt.id, kind: 'PRO_NEW_BOOKING' } });
+
+    // Espera uns minutos (quem paga na hora já costuma ter pago).
+    await outbox.drain();
+    expect((await notice()).status).toBe('PENDING');
+    await prisma.whatsAppMessage.update({ where: { id: (await notice()).id }, data: { createdAt: new Date(Date.now() - 5 * 60_000) } });
+    await outbox.drain();
+    const text = sent.find((m) => m.jid === '5511988887777@s.whatsapp.net')?.text ?? '';
+    expect(text).toContain('Novo agendamento pelo site');
+    expect(text).toContain('*Joana Site*');
+    expect(text).toContain('Celular: (11) 96666-1234');
+    expect(text).toContain('Pagamento: vai pagar depois.');
+    expect(await notice()).toMatchObject({ status: 'SENT', jid: null });
+
+    // O que o profissional responde não vira resposta de paciente.
+    const before = sent.length;
+    await outbox.handleInbound({ jids: ['5511988887777@s.whatsapp.net'], text: '2' });
+    expect(sent.length).toBe(before);
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: appt.id } })).status).toBe('SCHEDULED');
   });
 
   it('painel da plataforma mostra o status e os números', async () => {
