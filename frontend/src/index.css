@@ -25,3 +25,33 @@
     @apply outline-2 outline-offset-2 outline-brand-600;
   }
 }
+
+/* Comemoração da janela de boas-vindas (confete e balões). */
+@keyframes confetti-fall {
+  0% {
+    transform: translateY(-24px) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(460px) rotate(600deg);
+    opacity: 0;
+  }
+}
+@keyframes balloon-rise {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate(14px, -280px);
+  }
+  100% {
+    transform: translate(-6px, -600px);
+    opacity: 0.85;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .celebration {
+    display: none;
+  }
+}

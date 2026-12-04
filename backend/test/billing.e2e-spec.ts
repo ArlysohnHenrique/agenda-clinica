@@ -16,7 +16,7 @@ const unique = Date.now().toString(36);
 const PASSWORD = 'senhaDeTeste123';
 const ADMIN_EMAIL = `dona-${unique}@teste.local`;
 const PLATFORM_TOKEN = 'APP_USR-plataforma-teste';
-const LIMITS = { freeMaxPatients: 8, freeDailyPaymentLinks: 4, proMaxProfessionals: 1, proMaxReceptionists: 1, clinicMaxProfessionals: 10, trialDays: 7 };
+const LIMITS = { freeMaxPatients: 8, freeDailyPaymentLinks: 4, freeDailyMeetings: 4, proMaxProfessionals: 1, proMaxReceptionists: 1, clinicMaxProfessionals: 10, trialDays: 7 };
 
 interface FakePayment {
   id: number;

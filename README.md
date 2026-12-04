@@ -246,13 +246,13 @@ A clínica escolhe o plano e o ciclo e paga por PIX ou cartão no Mercado Pago *
 
 Valores padrão (todos mudam no painel, aba Preços):
 
-| Plano | Profissionais | Recepção | Pacientes ativos | Cobrança por link | Lembretes por WhatsApp |
-| --- | --- | --- | --- | --- | --- |
-| Gratuito | 1 | nenhuma | 8 (arquivados não contam) | 4 por dia | não |
-| Profissional | 1 | 1 | sem limite | sem limite | sim |
-| Clínica | até 10 | sem limite | sem limite | sem limite | sim |
+| Plano | Profissionais | Recepção | Pacientes ativos | Cobrança por link | Salas do Meet | Lembretes por WhatsApp |
+| --- | --- | --- | --- | --- | --- | --- |
+| Gratuito | 1 | nenhuma | 8 (arquivados não contam) | 4 por dia | 4 por dia | não |
+| Profissional | 1 | 1 | sem limite | sem limite | sem limite | sim |
+| Clínica | até 10 | sem limite | sem limite | sem limite | sem limite | sim |
 
-Agendamento online e sala do Meet valem em todos. Conta nova ganha 7 dias do Profissional e depois passa ao Gratuito. Os limites só travam o que é novo (cadastrar ou desarquivar paciente, adicionar ou reativar pessoa da equipe, criar cobrança, ligar lembretes): nada existente é bloqueado, escondido ou apagado. Pela página pública, se o limite de pacientes acabou, a pessoa vê que a agenda não está recebendo pacientes novos e a consulta não é marcada. A clínica de demonstração não tem limites.
+Agendamento online vale em todos. Avisos na tela: janela de boas-vindas com comemoração ao ganhar o teste grátis, janela de fim do teste com convite para assinar, faixa quando o teste ou o plano está acabando e quando os pacientes chegam ao limite, e janela "Ver planos" quando uma ação esbarra no limite. Conta nova ganha 7 dias do Profissional e depois passa ao Gratuito. Os limites só travam o que é novo (cadastrar ou desarquivar paciente, adicionar ou reativar pessoa da equipe, criar cobrança, ligar lembretes): nada existente é bloqueado, escondido ou apagado. Pela página pública, se o limite de pacientes acabou, a pessoa vê que a agenda não está recebendo pacientes novos e a consulta não é marcada. A clínica de demonstração não tem limites.
 
 ## LGPD: o que o sistema faz e o que depende da clínica
 

@@ -212,6 +212,7 @@ export interface Pricing {
   cardFeeBps: number;
   freeMaxPatients: number;
   freeDailyPaymentLinks: number;
+  freeDailyMeetings: number;
   proMaxProfessionals: number;
   proMaxReceptionists: number;
   clinicMaxProfessionals: number;
@@ -226,5 +227,6 @@ export interface PlanLimits {
   maxProfessionals: number | null;
   maxReceptionists: number | null;
   dailyPaymentLinks: number | null;
+  dailyMeetings: number | null;
   reminders: boolean;
 }

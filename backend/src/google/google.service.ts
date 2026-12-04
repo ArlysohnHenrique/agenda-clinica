@@ -21,6 +21,7 @@ import {
   revokeToken,
   updateEventTimes,
 } from './google.client';
+import { LimitsService } from '../billing/limits.service';
 import { SettingsService } from '../settings/settings.service';
 
 /** Tempo para o profissional concluir o login no Google depois de clicar em "Conectar". */
@@ -64,6 +65,7 @@ export class GoogleService {
     private readonly config: ConfigService<Env, true>,
     private readonly demo: DemoService,
     private readonly settings: SettingsService,
+    private readonly limits: LimitsService,
   ) {
     // Chave própria para os tokens do Google, derivada da chave do prontuário (HKDF).
     const recordsKeyBase64: string = config.get('RECORDS_ENCRYPTION_KEY', { infer: true });
@@ -184,6 +186,7 @@ export class GoogleService {
     if (!appointment.videoCall) throw new BadRequestException('Marque o atendimento como videochamada antes de criar a sala');
     if (NO_ROOM_STATUSES.includes(appointment.status)) throw new BadRequestException('Este atendimento está cancelado ou marcado como falta');
     if (appointment.meetingUrl) return { meetingUrl: appointment.meetingUrl };
+    await this.limits.assertCanCreateMeeting(actor.clinicId);
 
     const { professional } = appointment;
     if (!professional.googleRefreshTokenEnc) {

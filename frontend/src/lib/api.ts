@@ -5,6 +5,8 @@
  * - Se o token de acesso expirar (401), renova uma única vez e repete a chamada.
  */
 
+import { reportPlanLimit } from './planLimit';
+
 const BASE_URL = import.meta.env.VITE_API_URL ?? '/api';
 
 export class ApiError extends Error {
@@ -95,7 +97,11 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
     if (res.status === 401) onSessionExpired?.();
   }
 
-  if (!res.ok) throw await parseError(res);
+  if (!res.ok) {
+    const error = await parseError(res);
+    reportPlanLimit(error);
+    throw error;
+  }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

@@ -421,6 +421,7 @@ model PlatformPricing {
   // Limites dos planos (o Gratuito tem 1 profissional e nenhuma recepção; Clínica tem recepção sem limite)
   freeMaxPatients        Int      @default(8) // pacientes ativos (arquivados não contam)
   freeDailyPaymentLinks  Int      @default(4) // cobranças por link criadas por dia
+  freeDailyMeetings      Int      @default(4) // salas do Meet criadas por dia
   proMaxProfessionals    Int      @default(1)
   proMaxReceptionists    Int      @default(1)
   clinicMaxProfessionals Int      @default(10)

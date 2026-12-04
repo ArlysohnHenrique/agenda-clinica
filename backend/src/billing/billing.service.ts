@@ -71,7 +71,7 @@ export class BillingService {
 
   /** Tela "Assinatura" da clínica. */
   async status(actor: AuthUser) {
-    const [clinic, pricing, charges, usage] = await Promise.all([
+    const [clinic, pricing, charges, usage, demo] = await Promise.all([
       this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: { plan: true, planCycle: true, planExpiresAt: true, trialEndsAt: true } }),
       this.pricing(),
       this.prisma.subscriptionCharge.findMany({
@@ -81,6 +81,7 @@ export class BillingService {
         select: { id: true, plan: true, cycle: true, paidCents: true, method: true, paidAt: true, periodStart: true, periodEnd: true },
       }),
       this.limits.usage(actor.clinicId),
+      this.demo.isDemoClinic(actor.clinicId),
     ]);
     const plan = effectivePlan(clinic);
     const onTrial = plan !== 'FREE' && !!clinic.trialEndsAt && clinic.trialEndsAt > new Date() && clinic.planExpiresAt?.getTime() === clinic.trialEndsAt.getTime();
@@ -94,6 +95,9 @@ export class BillingService {
       options: this.options(pricing),
       history: charges,
       trialEndsAt: onTrial ? clinic.trialEndsAt : null,
+      // O teste grátis acabou e a clínica não assinou: a tela convida a assinar (uma vez).
+      trialEnded: plan === 'FREE' && charges.length === 0 && !!clinic.trialEndsAt && clinic.trialEndsAt <= new Date() ? clinic.trialEndsAt : null,
+      demo,
       usage,
       planLimits: { FREE: limitsFor('FREE', pricing), PROFESSIONAL: limitsFor('PROFESSIONAL', pricing), CLINIC: limitsFor('CLINIC', pricing) },
     };

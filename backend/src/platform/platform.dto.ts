@@ -59,6 +59,7 @@ export class UpdatePricingDto {
   @IsInt() @Min(0) @Max(2000) cardFeeBps!: number;
   @IsInt() @Min(1) @Max(100_000) freeMaxPatients!: number;
   @IsInt() @Min(0) @Max(1000) freeDailyPaymentLinks!: number;
+  @IsInt() @Min(0) @Max(1000) freeDailyMeetings!: number;
   @IsInt() @Min(1) @Max(1000) proMaxProfessionals!: number;
   @IsInt() @Min(0) @Max(1000) proMaxReceptionists!: number;
   @IsInt() @Min(1) @Max(1000) clinicMaxProfessionals!: number;

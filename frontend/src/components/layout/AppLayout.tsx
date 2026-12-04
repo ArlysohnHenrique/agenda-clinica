@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/misc';
+import { PlanNotices } from '@/features/billing/PlanNotices';
 import { ROLE_LABEL } from '@/lib/format';
 import type { Role } from '@/types';
 
@@ -112,6 +113,7 @@ export function AppLayout() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-10">
+        <PlanNotices />
         <Outlet />
       </main>
     </div>

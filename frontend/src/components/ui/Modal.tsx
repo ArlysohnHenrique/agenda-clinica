@@ -8,10 +8,12 @@ interface ModalProps {
   description?: string;
   onClose: () => void;
   children: ReactNode;
+  /** Enfeite por trás do conteúdo (ex.: comemoração). */
+  decoration?: ReactNode;
 }
 
 /** Modal acessível baseado no <dialog> nativo (foco, Esc e fundo tratados pelo navegador). */
-export function Modal({ open, title, description, onClose, children }: ModalProps) {
+export function Modal({ open, title, description, onClose, children, decoration }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -28,10 +30,11 @@ export function Modal({ open, title, description, onClose, children }: ModalProp
       onClick={(event) => {
         if (event.target === ref.current) onClose();
       }}
-      className="m-auto w-full max-w-lg rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-slate-900/40 backdrop:backdrop-blur-sm"
+      className="m-auto w-full max-w-lg overflow-hidden rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-slate-900/40 backdrop:backdrop-blur-sm"
     >
+      {open && decoration}
       {open && (
-        <div className="p-6">
+        <div className="relative p-6">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">{title}</h2>

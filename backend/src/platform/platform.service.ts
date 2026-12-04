@@ -541,6 +541,7 @@ export class PlatformService {
       ['Taxa cartão', pct(before.cardFeeBps), pct(after.cardFeeBps)],
       ['Gratuito: pacientes', String(before.freeMaxPatients), String(after.freeMaxPatients)],
       ['Gratuito: cobranças/dia', String(before.freeDailyPaymentLinks), String(after.freeDailyPaymentLinks)],
+      ['Gratuito: salas do Meet/dia', String(before.freeDailyMeetings), String(after.freeDailyMeetings)],
       ['Profissional: profissionais', String(before.proMaxProfessionals), String(after.proMaxProfessionals)],
       ['Profissional: recepção', String(before.proMaxReceptionists), String(after.proMaxReceptionists)],
       ['Clínica: profissionais', String(before.clinicMaxProfessionals), String(after.clinicMaxProfessionals)],

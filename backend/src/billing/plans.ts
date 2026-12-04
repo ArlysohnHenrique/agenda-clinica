@@ -43,12 +43,13 @@ export interface PlanLimits {
   maxProfessionals: number | null;
   maxReceptionists: number | null;
   dailyPaymentLinks: number | null;
+  dailyMeetings: number | null;
   reminders: boolean;
 }
 
 export function limitsFor(plan: Plan, pricing: PlatformPricing): PlanLimits {
   if (plan === 'CLINIC') {
-    return { plan, maxPatients: null, maxProfessionals: pricing.clinicMaxProfessionals, maxReceptionists: null, dailyPaymentLinks: null, reminders: true };
+    return { plan, maxPatients: null, maxProfessionals: pricing.clinicMaxProfessionals, maxReceptionists: null, dailyPaymentLinks: null, dailyMeetings: null, reminders: true };
   }
   if (plan === 'PROFESSIONAL') {
     return {
@@ -57,11 +58,20 @@ export function limitsFor(plan: Plan, pricing: PlatformPricing): PlanLimits {
       maxProfessionals: pricing.proMaxProfessionals,
       maxReceptionists: pricing.proMaxReceptionists,
       dailyPaymentLinks: null,
+      dailyMeetings: null,
       reminders: true,
     };
   }
   // Gratuito: 1 profissional, sem recepção, sem lembretes por WhatsApp.
-  return { plan, maxPatients: pricing.freeMaxPatients, maxProfessionals: 1, maxReceptionists: 0, dailyPaymentLinks: pricing.freeDailyPaymentLinks, reminders: false };
+  return {
+    plan,
+    maxPatients: pricing.freeMaxPatients,
+    maxProfessionals: 1,
+    maxReceptionists: 0,
+    dailyPaymentLinks: pricing.freeDailyPaymentLinks,
+    dailyMeetings: pricing.freeDailyMeetings,
+    reminders: false,
+  };
 }
 
 export const UNLIMITED: Omit<PlanLimits, 'plan'> = {
@@ -69,5 +79,6 @@ export const UNLIMITED: Omit<PlanLimits, 'plan'> = {
   maxProfessionals: null,
   maxReceptionists: null,
   dailyPaymentLinks: null,
+  dailyMeetings: null,
   reminders: true,
 };

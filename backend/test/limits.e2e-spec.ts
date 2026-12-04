@@ -88,6 +88,8 @@ describe('limites dos planos (e2e)', () => {
     }
     const blocked = await admin.post('/api/patients').set(H).send({ name: 'Paciente 9', consent: true }).expect(403);
     expect(blocked.body.message).toContain('até 8 pacientes ativos');
+    // Código para a tela mostrar o convite para assinar.
+    expect(blocked.body).toMatchObject({ code: 'PLAN_LIMIT', limit: 'patients', plan: 'FREE' });
 
     await admin.post(`/api/patients/${patientIds[0]}/archive`).set(H).expect(201);
     const ninth = await admin.post('/api/patients').set(H).send({ name: 'Paciente 9', consent: true }).expect(201);
@@ -144,9 +146,22 @@ describe('limites dos planos (e2e)', () => {
     expect(await limits.paymentLinksLeftToday(clinicId)).toBe(0);
     await expect(limits.assertCanCreatePaymentLink(clinicId)).rejects.toThrow('4 cobranças por link por dia');
 
+    // Salas do Meet: 4 por dia, contadas pelo registro de criação.
+    expect(await limits.meetingsLeftToday(clinicId)).toBe(4);
+    await prisma.auditLog.createMany({
+      data: [0, 1, 2, 3].map(() => ({ clinicId, userId: adminId, action: 'MEETING_CREATED', entity: 'Appointment', entityId: patientIds[1] })),
+    });
+    await expect(limits.assertCanCreateMeeting(clinicId)).rejects.toThrow('4 salas do Meet por dia');
+
+    // Teste grátis acabou sem assinatura: a tela convida a assinar.
+    await prisma.clinic.update({ where: { id: clinicId }, data: { trialEndsAt: new Date(Date.now() - 1000) } });
+    expect((await admin.get('/api/billing').expect(200)).body).toMatchObject({ plan: 'FREE', demo: false, trialEnded: expect.any(String) });
+
     // Plano pago: sem limite.
     await setPlan('PROFESSIONAL');
     expect(await limits.paymentLinksLeftToday(clinicId)).toBeNull();
+    expect(await limits.meetingsLeftToday(clinicId)).toBeNull();
+    expect((await admin.get('/api/billing').expect(200)).body.trialEnded).toBeNull();
   });
 
   it('Clínica: até 10 profissionais (administrador conta) e recepção à vontade', async () => {
