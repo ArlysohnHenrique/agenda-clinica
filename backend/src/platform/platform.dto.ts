@@ -57,4 +57,10 @@ export class UpdatePricingDto {
   @IsBoolean() passFees!: boolean;
   @IsInt() @Min(0) @Max(2000) pixFeeBps!: number;
   @IsInt() @Min(0) @Max(2000) cardFeeBps!: number;
+  @IsInt() @Min(1) @Max(100_000) freeMaxPatients!: number;
+  @IsInt() @Min(0) @Max(1000) freeDailyPaymentLinks!: number;
+  @IsInt() @Min(1) @Max(1000) proMaxProfessionals!: number;
+  @IsInt() @Min(0) @Max(1000) proMaxReceptionists!: number;
+  @IsInt() @Min(1) @Max(1000) clinicMaxProfessionals!: number;
+  @IsInt() @Min(0) @Max(365) trialDays!: number;
 }

@@ -16,6 +16,7 @@ const unique = Date.now().toString(36);
 const PASSWORD = 'senhaDeTeste123';
 const ADMIN_EMAIL = `dona-${unique}@teste.local`;
 const PLATFORM_TOKEN = 'APP_USR-plataforma-teste';
+const LIMITS = { freeMaxPatients: 8, freeDailyPaymentLinks: 4, proMaxProfessionals: 1, proMaxReceptionists: 1, clinicMaxProfessionals: 10, trialDays: 7 };
 
 interface FakePayment {
   id: number;
@@ -82,6 +83,8 @@ describe('assinatura e preços (e2e, Mercado Pago simulado)', () => {
       .send({ clinicName: `Consultório ${unique}`, name: 'Psi Assinante', email: `assinante-${unique}@teste.local`, password: PASSWORD })
       .expect(201);
     clinicId = reg.body.clinic.id;
+    // Começa no teste grátis do Profissional; aqui o teste parte do Gratuito.
+    await prisma.clinic.update({ where: { id: clinicId }, data: { plan: 'FREE', planExpiresAt: null, trialEndsAt: null } });
   });
 
   afterAll(async () => {
@@ -103,7 +106,7 @@ describe('assinatura e preços (e2e, Mercado Pago simulado)', () => {
     const updated = await owner
       .put('/api/platform/pricing')
       .set(H)
-      .send({ proMonthlyCents: 2490, proAnnualCents: 20000, clinicMonthlyCents: 8990, clinicAnnualCents: 99990, passFees: true, pixFeeBps: 100, cardFeeBps: 500 })
+      .send({ ...LIMITS, proMonthlyCents: 2490, proAnnualCents: 20000, clinicMonthlyCents: 8990, clinicAnnualCents: 99990, passFees: true, pixFeeBps: 100, cardFeeBps: 500 })
       .expect(200);
     const proMonthly = updated.body.options.find((o: { plan: string; cycle: string }) => o.plan === 'PROFESSIONAL' && o.cycle === 'MONTHLY');
     // 24,90 com 1% e 5% repassados: o valor sobe para a plataforma receber 24,90.

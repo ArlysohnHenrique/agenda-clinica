@@ -8,6 +8,7 @@ import { DemoService } from '../demo/demo.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateBookingOptionsDto, UpdateClinicDto } from './clinic.dto';
 import { SettingsService } from '../settings/settings.service';
+import { LimitsService } from '../billing/limits.service';
 
 /** Endereços que não podem virar página de clínica. */
 const RESERVED_SLUGS = new Set(['admin', 'api', 'login', 'cadastro', 'agendar', 'app', 'www', 'suporte']);
@@ -51,6 +52,7 @@ export class ClinicService {
     private readonly config: ConfigService<Env, true>,
     private readonly demo: DemoService,
     private readonly settings: SettingsService,
+    private readonly limits: LimitsService,
   ) {}
 
   async get(actor: AuthUser): Promise<ClinicView> {
@@ -68,6 +70,7 @@ export class ClinicService {
     if (changesPublicPage && (await this.demo.isDemoClinic(actor.clinicId))) {
       throw new ForbiddenException('Na conta de demonstração o nome da clínica e a página de agendamento não podem ser alterados.');
     }
+    if (dto.remindersEnabled) await this.limits.assertReminders(actor.clinicId);
     const slug = dto.slug !== undefined ? dto.slug : current.slug;
     if (dto.onlineBookingEnabled && !slug) {
       throw new BadRequestException('Defina o endereço da página antes de ativar o agendamento online');

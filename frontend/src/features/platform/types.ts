@@ -45,6 +45,7 @@ export interface ClinicRow {
   planExpiresAt: string | null;
   planExpired: boolean;
   isTest: boolean;
+  onTrial: boolean;
   owner: { name: string; email: string } | null;
   demo: boolean;
   users: number;
@@ -209,6 +210,21 @@ export interface Pricing {
   passFees: boolean;
   pixFeeBps: number;
   cardFeeBps: number;
+  freeMaxPatients: number;
+  freeDailyPaymentLinks: number;
+  proMaxProfessionals: number;
+  proMaxReceptionists: number;
+  clinicMaxProfessionals: number;
+  trialDays: number;
   updatedAt: string;
   options: PriceOption[];
+}
+
+export interface PlanLimits {
+  plan: Plan;
+  maxPatients: number | null;
+  maxProfessionals: number | null;
+  maxReceptionists: number | null;
+  dailyPaymentLinks: number | null;
+  reminders: boolean;
 }

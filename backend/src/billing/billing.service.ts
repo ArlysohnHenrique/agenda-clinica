@@ -8,7 +8,8 @@ import { DemoService } from '../demo/demo.service';
 import { createPreference, FetchFn, getPayment, grossUp } from '../payments/mercadopago.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { basePrice, effectivePlan, nextPeriod, PAID_PLANS, PaidPlan } from './plans';
+import { LimitsService } from './limits.service';
+import { basePrice, effectivePlan, limitsFor, nextPeriod, PAID_PLANS, PaidPlan } from './plans';
 
 /** Prazo para pagar uma cobrança de assinatura criada. */
 const CHARGE_TTL_MS = 3 * 86_400_000;
@@ -46,6 +47,7 @@ export class BillingService {
     private readonly config: ConfigService<Env, true>,
     private readonly demo: DemoService,
     private readonly audit: AuditService,
+    private readonly limits: LimitsService,
   ) {}
 
   async pricing(): Promise<PlatformPricing> {
@@ -69,8 +71,8 @@ export class BillingService {
 
   /** Tela "Assinatura" da clínica. */
   async status(actor: AuthUser) {
-    const [clinic, pricing, charges] = await Promise.all([
-      this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: { plan: true, planCycle: true, planExpiresAt: true } }),
+    const [clinic, pricing, charges, usage] = await Promise.all([
+      this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: { plan: true, planCycle: true, planExpiresAt: true, trialEndsAt: true } }),
       this.pricing(),
       this.prisma.subscriptionCharge.findMany({
         where: { clinicId: actor.clinicId, status: 'PAID' },
@@ -78,8 +80,10 @@ export class BillingService {
         take: 24,
         select: { id: true, plan: true, cycle: true, paidCents: true, method: true, paidAt: true, periodStart: true, periodEnd: true },
       }),
+      this.limits.usage(actor.clinicId),
     ]);
     const plan = effectivePlan(clinic);
+    const onTrial = plan !== 'FREE' && !!clinic.trialEndsAt && clinic.trialEndsAt > new Date() && clinic.planExpiresAt?.getTime() === clinic.trialEndsAt.getTime();
     return {
       plan,
       cycle: plan === 'FREE' ? null : clinic.planCycle,
@@ -89,6 +93,9 @@ export class BillingService {
       passFees: pricing.passFees,
       options: this.options(pricing),
       history: charges,
+      trialEndsAt: onTrial ? clinic.trialEndsAt : null,
+      usage,
+      planLimits: { FREE: limitsFor('FREE', pricing), PROFESSIONAL: limitsFor('PROFESSIONAL', pricing), CLINIC: limitsFor('CLINIC', pricing) },
     };
   }
 

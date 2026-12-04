@@ -7,6 +7,7 @@ import { AuthUser } from '../common/auth-user';
 import { DemoService } from '../demo/demo.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ChangePasswordDto, CreateUserDto, UpdateUserDto } from './users.dto';
+import { LimitsService } from '../billing/limits.service';
 
 /** Campos que podem sair da API. Nunca inclui hash de senha ou dados de bloqueio. */
 const userSelect = {
@@ -30,6 +31,7 @@ export class UsersService {
     private readonly audit: AuditService,
     private readonly auth: AuthService,
     private readonly demo: DemoService,
+    private readonly limits: LimitsService,
   ) {}
 
   list(actor: AuthUser): Promise<UserView[]> {
@@ -43,6 +45,7 @@ export class UsersService {
   async create(actor: AuthUser, dto: CreateUserDto): Promise<UserView> {
     // Na demo pública, um visitante poderia criar outro administrador e desativar a conta demo (tirando-a do ar).
     if (await this.demo.isDemoClinic(actor.clinicId)) throw new ForbiddenException('Na conta de demonstração não é possível adicionar nem alterar pessoas da equipe.');
+    await this.limits.assertCanAddUser(actor.clinicId, dto.role);
     const { password, ...data } = dto;
     try {
       const user = await this.prisma.user.create({
@@ -66,6 +69,16 @@ export class UsersService {
     // Evita que o administrador perca o próprio acesso por engano.
     if (id === actor.id && (dto.active === false || (dto.role && dto.role !== actor.role))) {
       throw new BadRequestException('Você não pode desativar nem alterar o papel da sua própria conta');
+    }
+
+    // Reativar ou mudar o papel ocupa uma vaga do plano naquele papel.
+    if (dto.active === true || dto.role) {
+      const current = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: { role: true, active: true } });
+      const role = dto.role ?? current.role;
+      const active = dto.active ?? current.active;
+      const becomesProfessional = (r: string) => r === 'ADMIN' || r === 'PROFESSIONAL';
+      const changesSeat = !current.active || becomesProfessional(role) !== becomesProfessional(current.role);
+      if (active && changesSeat) await this.limits.assertCanAddUser(actor.clinicId, role, id);
     }
 
     const user = await this.prisma.user.update({ where: { id }, data: dto, select: userSelect });

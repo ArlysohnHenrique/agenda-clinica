@@ -36,7 +36,8 @@ export class RemindersService {
           startsAt: { gt: now, lte: until },
           reminderSentAt: null,
           status: { in: [AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED] },
-          clinic: { remindersEnabled: true },
+          // Lembretes só nos planos pagos válidos (plano vencido vale como Gratuito).
+          clinic: { remindersEnabled: true, plan: { not: 'FREE' }, OR: [{ planExpiresAt: null }, { planExpiresAt: { gt: now } }] },
           patient: { whatsappOptIn: true, phone: { not: null }, anonymizedAt: null },
         },
         select: {

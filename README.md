@@ -232,7 +232,7 @@ Para desenvolver sem enviar nada, use `EMAIL_PROVIDER=log`: o e-mail, com o link
 - **Visão geral:** clínicas, contas, pacientes (só a contagem), atendimentos, pagamentos online, planos, novas clínicas por mês e uso dos recursos. A clínica de demonstração não entra nos números.
 - **Clínicas e planos:** busca por nome, endereço ou e-mail; detalhe com usuários (último acesso, bloqueios, e-mail confirmado) e números; troca do plano (Gratuito, Profissional, Clínica), com ciclo mensal ou anual e data de vencimento.
 - **Cadastro de teste:** no detalhe da clínica, "Cadastro de teste" tira a clínica de todos os números do painel (a conta continua funcionando). A clínica de demonstração já fica fora sozinha.
-- **Preços:** valor mensal e anual dos planos Profissional e Clínica, e se a taxa do Mercado Pago (PIX e cartão, em %) é repassada a quem assina. Vale para as próximas cobranças.
+- **Preços:** valor mensal e anual dos planos Profissional e Clínica, e se a taxa do Mercado Pago (PIX e cartão, em %) é repassada a quem assina. Vale para as próximas cobranças. Na mesma aba ficam os limites dos planos e os dias de teste grátis.
 - **Configurações:** chaves do Google, Mercado Pago (inclusive o Access Token da plataforma, para as assinaturas), Brevo e WhatsApp, contas de demonstração e retenção da auditoria. O valor salvo no painel vale no lugar da variável do Railway, na hora, criptografado no banco; segredos nunca aparecem inteiros. Chaves centrais (banco, login, criptografia do prontuário, a própria lista de administradores) só mudam no Railway.
 - **Governança:** senhas erradas, contas bloqueadas, suspeitas de sessão roubada, consentimento LGPD, exportações e anonimizações, retenção da auditoria, administradores com 2FA (um pode redefinir o do outro) e a trilha de tudo o que foi feito no painel.
 
@@ -241,6 +241,18 @@ O painel nunca mostra nome, CPF, contato ou prontuário de pacientes.
 ### Assinatura (tela "Assinatura" do administrador da clínica)
 
 A clínica escolhe o plano e o ciclo e paga por PIX ou cartão no Mercado Pago **da plataforma** (Access Token definido no painel, em Configurações). Quando o Mercado Pago avisa que o pagamento foi aprovado, o sistema confere o pagamento na API e ativa o plano na hora: 1 mês ou 1 ano. Renovar antes de vencer soma ao período atual; plano vencido volta a valer como Gratuito. Não há cobrança recorrente automática: cada período é pago de novo pela mesma tela.
+
+### Limites dos planos
+
+Valores padrão (todos mudam no painel, aba Preços):
+
+| Plano | Profissionais | Recepção | Pacientes ativos | Cobrança por link | Lembretes por WhatsApp |
+| --- | --- | --- | --- | --- | --- |
+| Gratuito | 1 | nenhuma | 8 (arquivados não contam) | 4 por dia | não |
+| Profissional | 1 | 1 | sem limite | sem limite | sim |
+| Clínica | até 10 | sem limite | sem limite | sem limite | sim |
+
+Agendamento online e sala do Meet valem em todos. Conta nova ganha 7 dias do Profissional e depois passa ao Gratuito. Os limites só travam o que é novo (cadastrar ou desarquivar paciente, adicionar ou reativar pessoa da equipe, criar cobrança, ligar lembretes): nada existente é bloqueado, escondido ou apagado. Pela página pública, se o limite de pacientes acabou, a pessoa vê que a agenda não está recebendo pacientes novos e a consulta não é marcada. A clínica de demonstração não tem limites.
 
 ## LGPD: o que o sistema faz e o que depende da clínica
 

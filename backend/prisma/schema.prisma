@@ -77,6 +77,8 @@ model Clinic {
   planUpdatedAt         DateTime?
   // Cadastro de teste (marcado no painel da plataforma): fica fora dos relatórios
   isTest                Boolean       @default(false)
+  // Teste grátis do Profissional dado no cadastro (termina junto com o planExpiresAt)
+  trialEndsAt           DateTime?
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
 
@@ -407,17 +409,25 @@ model PlatformAuditLog {
 
 // Preços dos planos e taxas repassadas na assinatura (uma linha só, id = 1). Editados no painel da plataforma.
 model PlatformPricing {
-  id                 Int      @id @default(1)
-  proMonthlyCents    Int      @default(1990)
-  proAnnualCents     Int      @default(20000)
-  clinicMonthlyCents Int      @default(8990)
-  clinicAnnualCents  Int      @default(99990)
+  id                     Int      @id @default(1)
+  proMonthlyCents        Int      @default(1990)
+  proAnnualCents         Int      @default(20000)
+  clinicMonthlyCents     Int      @default(8990)
+  clinicAnnualCents      Int      @default(99990)
   // Repassa a taxa do Mercado Pago a quem assina (o valor sobe para a plataforma receber o preço cheio)
-  passFees           Boolean  @default(false)
-  pixFeeBps          Int      @default(99) // 0,99%
-  cardFeeBps         Int      @default(498) // 4,98%
-  updatedById        String?  @db.Uuid
-  updatedAt          DateTime @updatedAt
+  passFees               Boolean  @default(false)
+  pixFeeBps              Int      @default(99) // 0,99%
+  cardFeeBps             Int      @default(498) // 4,98%
+  // Limites dos planos (o Gratuito tem 1 profissional e nenhuma recepção; Clínica tem recepção sem limite)
+  freeMaxPatients        Int      @default(8) // pacientes ativos (arquivados não contam)
+  freeDailyPaymentLinks  Int      @default(4) // cobranças por link criadas por dia
+  proMaxProfessionals    Int      @default(1)
+  proMaxReceptionists    Int      @default(1)
+  clinicMaxProfessionals Int      @default(10)
+  // Dias de teste grátis do Profissional para contas novas (0 = sem teste)
+  trialDays              Int      @default(7)
+  updatedById            String?  @db.Uuid
+  updatedAt              DateTime @updatedAt
 }
 
 // Cobrança de uma assinatura (Mercado Pago da plataforma). Paga: o plano da clínica é ativado ou estendido.

@@ -279,6 +279,7 @@ export class PlatformService {
         plan: true,
         planCycle: true,
         planExpiresAt: true,
+        trialEndsAt: true,
         isTest: true,
         users: { where: { role: 'ADMIN' }, orderBy: { createdAt: 'asc' }, take: 1, select: { name: true, email: true } },
         _count: { select: { users: true, patients: true, appointments: true } },
@@ -303,6 +304,7 @@ export class PlatformService {
       planExpiresAt: r.planExpiresAt,
       planExpired: r.plan !== 'FREE' && effectivePlan(r) === 'FREE',
       isTest: r.isTest,
+      onTrial: !!r.trialEndsAt && r.trialEndsAt > new Date() && r.planExpiresAt?.getTime() === r.trialEndsAt.getTime(),
       owner: r.users[0] ?? null,
       demo: demoClinicIds.has(r.id),
       users: r._count.users,
@@ -537,6 +539,12 @@ export class PlatformService {
       ['Repassar taxa', before.passFees ? 'sim' : 'não', after.passFees ? 'sim' : 'não'],
       ['Taxa PIX', pct(before.pixFeeBps), pct(after.pixFeeBps)],
       ['Taxa cartão', pct(before.cardFeeBps), pct(after.cardFeeBps)],
+      ['Gratuito: pacientes', String(before.freeMaxPatients), String(after.freeMaxPatients)],
+      ['Gratuito: cobranças/dia', String(before.freeDailyPaymentLinks), String(after.freeDailyPaymentLinks)],
+      ['Profissional: profissionais', String(before.proMaxProfessionals), String(after.proMaxProfessionals)],
+      ['Profissional: recepção', String(before.proMaxReceptionists), String(after.proMaxReceptionists)],
+      ['Clínica: profissionais', String(before.clinicMaxProfessionals), String(after.clinicMaxProfessionals)],
+      ['Teste grátis (dias)', String(before.trialDays), String(after.trialDays)],
     ];
     const detail = fields
       .filter(([, a, b]) => a !== b)

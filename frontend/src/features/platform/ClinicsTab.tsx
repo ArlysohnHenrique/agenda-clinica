@@ -72,6 +72,7 @@ export function ClinicsTab() {
                   <td className="px-4 py-3">
                     <p className="font-medium text-slate-900">
                       {c.name} {c.demo && <Badge className="ml-1 bg-amber-100 text-amber-800">demonstração</Badge>}
+                      {c.onTrial && <Badge className="ml-1 bg-sky-100 text-sky-800">teste grátis</Badge>}
                       {c.isTest && <Badge className="ml-1 bg-violet-100 text-violet-800">teste</Badge>}
                     </p>
                     <p className="text-xs text-slate-500">{c.owner ? `${c.owner.name} · ${c.owner.email}` : 'sem administrador'}</p>

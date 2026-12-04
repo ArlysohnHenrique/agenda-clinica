@@ -10,6 +10,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { PrismaService } from '../src/prisma/prisma.service';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
 const unique = Date.now().toString(36);
@@ -33,7 +34,9 @@ describe('segurança da API (e2e)', () => {
       .post('/api/auth/register')
       .set(H)
       .send({ clinicName: 'Clínica A', name: 'Admin A', email: `a-${unique}@teste.local`, password: PASSWORD })
-      .expect(201);
+      .expect(201)
+      // Plano Clínica: os testes criam vários profissionais e recepção.
+      .then((r) => app.get(PrismaService).clinic.update({ where: { id: r.body.clinic.id }, data: { plan: 'CLINIC', planExpiresAt: null } }));
     await clinicB
       .post('/api/auth/register')
       .set(H)

@@ -91,6 +91,7 @@ export class AuthService {
     // Cadastro anterior ainda não confirmado com o mesmo e-mail: vale o mais recente
     // (assim ninguém "reserva" o e-mail de outra pessoa cadastrando antes dela).
     const token = randomToken(32);
+    const trial = await this.trialPlan();
     const user = await this.prisma.$transaction(async (tx) => {
       if (existing) await tx.clinic.delete({ where: { id: existing.clinicId } });
       return tx.user.create({
@@ -101,7 +102,7 @@ export class AuthService {
           role: Role.ADMIN,
           emailTokenHash: sha256Hex(token),
           emailTokenExpiresAt: new Date(Date.now() + EMAIL_TOKEN_TTL_MS),
-          clinic: { create: { name: dto.clinicName } },
+          clinic: { create: { name: dto.clinicName, ...trial } },
         },
         select: { id: true },
       });
@@ -156,7 +157,7 @@ export class AuthService {
           passwordHash,
           role: Role.ADMIN,
           emailVerifiedAt: new Date(),
-          clinic: { create: { name: dto.clinicName } },
+          clinic: { create: { name: dto.clinicName, ...(await this.trialPlan()) } },
         },
         select: { id: true, clinicId: true },
       });
@@ -272,6 +273,15 @@ export class AuthService {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: publicUserSelect });
     const admins = this.config.get('PLATFORM_ADMIN_EMAILS', { infer: true });
     return { ...user, platformAdmin: admins.includes(user.email.toLowerCase()) };
+  }
+
+  /** Conta nova: começa no Profissional por alguns dias (teste grátis definido no painel), depois vale o Gratuito. */
+  private async trialPlan(): Promise<Partial<Pick<Prisma.ClinicCreateWithoutUsersInput, 'plan' | 'planExpiresAt' | 'trialEndsAt' | 'planUpdatedAt'>>> {
+    const pricing = await this.prisma.platformPricing.findUnique({ where: { id: 1 }, select: { trialDays: true } });
+    const days = pricing?.trialDays ?? 7;
+    if (days <= 0) return {};
+    const ends = new Date(Date.now() + days * 86_400_000);
+    return { plan: 'PROFESSIONAL', planExpiresAt: ends, trialEndsAt: ends, planUpdatedAt: new Date() };
   }
 
   async revokeAllSessions(userId: string): Promise<void> {

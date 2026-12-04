@@ -35,3 +35,39 @@ export function nextPeriod(
   if (end.getUTCDate() !== day) end.setUTCDate(0);
   return { start, end };
 }
+
+/** O que o plano permite. null = sem limite. */
+export interface PlanLimits {
+  plan: Plan;
+  maxPatients: number | null;
+  maxProfessionals: number | null;
+  maxReceptionists: number | null;
+  dailyPaymentLinks: number | null;
+  reminders: boolean;
+}
+
+export function limitsFor(plan: Plan, pricing: PlatformPricing): PlanLimits {
+  if (plan === 'CLINIC') {
+    return { plan, maxPatients: null, maxProfessionals: pricing.clinicMaxProfessionals, maxReceptionists: null, dailyPaymentLinks: null, reminders: true };
+  }
+  if (plan === 'PROFESSIONAL') {
+    return {
+      plan,
+      maxPatients: null,
+      maxProfessionals: pricing.proMaxProfessionals,
+      maxReceptionists: pricing.proMaxReceptionists,
+      dailyPaymentLinks: null,
+      reminders: true,
+    };
+  }
+  // Gratuito: 1 profissional, sem recepção, sem lembretes por WhatsApp.
+  return { plan, maxPatients: pricing.freeMaxPatients, maxProfessionals: 1, maxReceptionists: 0, dailyPaymentLinks: pricing.freeDailyPaymentLinks, reminders: false };
+}
+
+export const UNLIMITED: Omit<PlanLimits, 'plan'> = {
+  maxPatients: null,
+  maxProfessionals: null,
+  maxReceptionists: null,
+  dailyPaymentLinks: null,
+  reminders: true,
+};

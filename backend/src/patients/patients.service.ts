@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePatientDto, ListPatientsQuery, UpdatePatientDto } from './patients.dto';
+import { LimitsService } from '../billing/limits.service';
 
 const patientSelect = {
   id: true,
@@ -37,6 +38,7 @@ export class PatientsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly limits: LimitsService,
   ) {}
 
   async list(actor: AuthUser, query: ListPatientsQuery): Promise<Paginated<PatientView>> {
@@ -80,6 +82,7 @@ export class PatientsService {
   }
 
   async create(actor: AuthUser, dto: CreatePatientDto): Promise<PatientView> {
+    await this.limits.assertCanAddPatient(actor.clinicId);
     const patient = await this.withCpfConflict(actor, dto.cpf, () =>
       this.prisma.patient.create({
         data: { ...this.toData(dto), name: dto.name, clinicId: actor.clinicId },
@@ -103,6 +106,11 @@ export class PatientsService {
   /** Arquiva (não apaga): o histórico de atendimentos precisa ser preservado. */
   async setArchived(actor: AuthUser, id: string, archived: boolean): Promise<PatientView> {
     await this.ensureInClinic(actor, id);
+    if (!archived) {
+      const current = await this.prisma.patient.findUniqueOrThrow({ where: { id }, select: { archivedAt: true } });
+      // Voltar à lista ativa conta no limite de pacientes do plano.
+      if (current.archivedAt) await this.limits.assertCanAddPatient(actor.clinicId);
+    }
     const patient = await this.prisma.patient.update({
       where: { id },
       data: { archivedAt: archived ? new Date() : null },

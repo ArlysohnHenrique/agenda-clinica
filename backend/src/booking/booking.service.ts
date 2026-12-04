@@ -7,6 +7,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBookingDto } from './booking.dto';
 import { computeSlots, Interval } from './slots';
+import { LimitsService } from '../billing/limits.service';
 
 /** Antecedência mínima para marcar pela internet. */
 const MIN_LEAD_MINUTES = 120;
@@ -64,6 +65,7 @@ export class BookingService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly payments: PaymentsService,
+    private readonly limits: LimitsService,
   ) {}
 
   async getClinic(slug: string): Promise<PublicClinic> {
@@ -266,6 +268,8 @@ export class BookingService {
     // Paciente novo: o mesmo celular pode ser de outra pessoa da família; não bloqueia, avisa.
     const samePhone = await tx.patient.findMany({ where: { clinicId, phone: dto.phone, anonymizedAt: null }, select: { name: true }, take: 3 });
     if (samePhone.length) warnings.push(`Telefone igual ao de: ${samePhone.map((p) => p.name).join(', ')}.`);
+    // Paciente novo conta no limite do plano; quem já é paciente continua marcando normalmente.
+    await this.limits.assertCanAddPatient(clinicId, { db: tx, public: true });
     const created = await tx.patient.create({
       data: {
         clinicId,

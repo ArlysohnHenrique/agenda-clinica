@@ -28,6 +28,7 @@ import {
 } from './mercadopago.client';
 import { UpdatePaymentSettingsDto } from './payments.dto';
 import { SettingsService } from '../settings/settings.service';
+import { LimitsService } from '../billing/limits.service';
 
 const LINK_DAYS = 30;
 /** Tempo para concluir a autorização no Mercado Pago depois de clicar em "Conectar". */
@@ -106,6 +107,7 @@ export class PaymentsService {
     private readonly config: ConfigService<Env, true>,
     private readonly demo: DemoService,
     private readonly settings: SettingsService,
+    private readonly limits: LimitsService,
   ) {
     const recordsKeyBase64: string = config.get('RECORDS_ENCRYPTION_KEY', { infer: true });
     this.key = Buffer.from(hkdfSync('sha256', Buffer.from(recordsKeyBase64, 'base64'), Buffer.alloc(0), 'mercadopago-credentials', 32));
@@ -302,7 +304,7 @@ export class PaymentsService {
     if (appointment.status === AppointmentStatus.CANCELED) throw new BadRequestException('Atendimento cancelado.');
     if (appointment.financialEntries.length > 0) throw new BadRequestException('Este atendimento já está pago.');
 
-    const payment = await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents);
+    const payment = (await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents, 'throw'))!;
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE_PAYMENT_LINK', entity: 'Appointment', entityId: appointmentId });
     return {
       url: `${this.config.get('FRONTEND_URL', { infer: true })}/pagar/${payment.token}`,
@@ -319,13 +321,18 @@ export class PaymentsService {
   async createForOnlineBooking(clinicId: string, appointmentId: string): Promise<string | null> {
     const appointment = await this.prisma.appointment.findFirst({ where: { id: appointmentId, clinicId }, include: { clinic: true } });
     if (!appointment?.clinic.mpAccessTokenEnc || !appointment.priceCents || appointment.priceCents <= 0) return null;
-    const payment = await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents);
+    // Sem cobranças disponíveis hoje no plano: o paciente fica agendado e paga depois ("A receber").
+    const payment = await this.upsertPayment(appointment.clinic, appointmentId, appointment.priceCents, 'skip');
+    if (!payment) return null;
     await this.audit.log({ clinicId, userId: null, action: 'CREATE_PAYMENT_LINK', entity: 'Appointment', entityId: appointmentId });
     return payment.token;
   }
 
-  /** Reaproveita a cobrança em aberto (o link já enviado continua valendo, com o valor atualizado). */
-  private async upsertPayment(clinic: Clinic, appointmentId: string, priceCents: number) {
+  /**
+   * Reaproveita a cobrança em aberto (o link já enviado continua valendo, com o valor atualizado).
+   * Cobrança nova conta no limite diário do plano: 'throw' avisa quem cobrou; 'skip' devolve null.
+   */
+  private async upsertPayment(clinic: Clinic, appointmentId: string, priceCents: number, onLimit: 'throw' | 'skip') {
     const amounts = {
       baseCents: priceCents,
       pixCents: clinic.paymentsPassFees ? grossUp(priceCents, clinic.pixFeeBps) : priceCents,
@@ -333,9 +340,10 @@ export class PaymentsService {
       expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000),
     };
     const pending = await this.prisma.payment.findFirst({ where: { appointmentId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
-    return pending
-      ? this.prisma.payment.update({ where: { id: pending.id }, data: amounts })
-      : this.prisma.payment.create({ data: { ...amounts, clinicId: clinic.id, appointmentId, token: randomToken(32) } });
+    if (pending) return this.prisma.payment.update({ where: { id: pending.id }, data: amounts });
+    if (onLimit === 'throw') await this.limits.assertCanCreatePaymentLink(clinic.id);
+    else if ((await this.limits.paymentLinksLeftToday(clinic.id)) === 0) return null;
+    return this.prisma.payment.create({ data: { ...amounts, clinicId: clinic.id, appointmentId, token: randomToken(32) } });
   }
 
   // ---------- página pública do paciente ----------

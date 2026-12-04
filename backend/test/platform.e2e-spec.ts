@@ -81,7 +81,7 @@ describe('painel da plataforma (e2e)', () => {
 
     const list = await admin.get('/api/platform/clinics').query({ q: CLIENT_EMAIL }).expect(200);
     expect(list.body).toHaveLength(1);
-    expect(list.body[0]).toMatchObject({ id: clientClinicId, plan: 'FREE', patients: 1, owner: { email: CLIENT_EMAIL } });
+    expect(list.body[0]).toMatchObject({ id: clientClinicId, plan: 'PROFESSIONAL', onTrial: true, patients: 1, owner: { email: CLIENT_EMAIL } });
 
     const detail = await admin.get(`/api/platform/clinics/${clientClinicId}`).expect(200);
     expect(detail.body.counts.patients).toBe(1);
