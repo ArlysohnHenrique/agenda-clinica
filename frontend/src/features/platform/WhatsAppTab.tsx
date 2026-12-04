@@ -35,6 +35,7 @@ const KIND_LABEL: Record<string, string> = {
   REMINDER_MANUAL: 'Lembrete (botão)',
   MONTHLY_CHARGE: 'Mensalidade',
   PACKAGE_CHARGE: 'Pacote',
+  FORM_LINK: 'Formulário',
 };
 
 const formatPhone = (digits: string) => {

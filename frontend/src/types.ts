@@ -135,7 +135,7 @@ export interface MonthlySummary {
 }
 
 /** Tipo do registro no prontuário (registro documental, Resolução CFP nº 01/2009). */
-export type RecordKind = 'ANAMNESIS' | 'EVOLUTION' | 'REFERRAL' | 'DOCUMENT' | 'NOTE';
+export type RecordKind = 'ANAMNESIS' | 'EVOLUTION' | 'REFERRAL' | 'DOCUMENT' | 'NOTE' | 'ASSESSMENT';
 
 export interface ClinicalRecord {
   id: string;
@@ -324,4 +324,49 @@ export interface AppointmentsSummary {
   canceled: number;
   rescheduled: number;
   patients: number;
+}
+
+/** Formulários que o paciente responde pelo link (Fase 3). */
+export type FormKind = 'ANAMNESIS' | 'PHQ9' | 'GAD7';
+
+export interface FormResult {
+  score: number | null;
+  maxScore: number | null;
+  severity: string | null;
+  /** PHQ-9: marcou pensamentos de se ferir ou de morte (item 9). */
+  risk: boolean;
+}
+
+export interface FormRequest {
+  id: string;
+  kind: FormKind;
+  title: string;
+  status: 'PENDING' | 'ANSWERED' | 'CANCELED' | 'EXPIRED';
+  createdAt: string;
+  answeredAt: string | null;
+  expiresAt: string;
+  /** Link para o paciente (só enquanto aguarda resposta). */
+  url: string | null;
+  result: FormResult | null;
+  whatsapp?: { sent: boolean; reason?: string };
+}
+
+export interface FormQuestion {
+  id: string;
+  text: string;
+  type: 'scale' | 'choice' | 'text';
+  options?: { value: number; label: string }[];
+  required: boolean;
+  hint?: string;
+}
+
+export interface PublicForm {
+  clinicName: string;
+  professionalName: string;
+  patientFirstName: string;
+  kind: FormKind;
+  title: string;
+  intro: string;
+  questions: FormQuestion[];
+  status: 'PENDING' | 'ANSWERED' | 'EXPIRED';
 }

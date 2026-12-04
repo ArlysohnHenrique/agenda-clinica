@@ -42,6 +42,7 @@ const KIND_LABEL: Record<RecordKind, string> = {
   REFERRAL: "Encaminhamento / encerramento",
   DOCUMENT: "Documento emitido",
   NOTE: "Registro",
+  ASSESSMENT: "Escala (formulário)",
 };
 const KIND_STYLE: Record<RecordKind, string> = {
   ANAMNESIS: "bg-violet-100 text-violet-700",
@@ -49,6 +50,7 @@ const KIND_STYLE: Record<RecordKind, string> = {
   REFERRAL: "bg-amber-100 text-amber-800",
   DOCUMENT: "bg-slate-200 text-slate-700",
   NOTE: "bg-slate-100 text-slate-600",
+  ASSESSMENT: "bg-sky-100 text-sky-800",
 };
 
 /** Roteiro da anamnese psicológica: a profissional apaga o que não usar. */
@@ -82,7 +84,7 @@ export function RecordsPanel({ patientId }: { patientId: string }) {
   const shown =
     filter === "ALL" ? records : records.filter((r) => r.kind === filter);
   const kindsInUse = RECORD_KINDS.map((k) => k.id)
-    .concat("DOCUMENT")
+    .concat("DOCUMENT", "ASSESSMENT")
     .filter((k) => records.some((r) => r.kind === k));
 
   // Paciente sem registros abre direto na anamnese: já traz o roteiro.

@@ -100,6 +100,9 @@ export interface MessageContext {
   sessionDates?: string[];
   /** Pacote: quantas sessões. */
   packageSessions?: number;
+  /** Formulário: nome e link. */
+  formTitle?: string;
+  formUrl?: string;
 }
 
 /** "03/12, 10/12 e 17/12" */
@@ -140,5 +143,9 @@ export function templateValues(ctx: MessageContext, options: 'full' | 'short' = 
     values.sessoes = `${n} ${n === 1 ? 'sessão' : 'sessões'}: ${joinDates(ctx.sessionDates)}`;
   }
   if (ctx.packageSessions) values.quantidade = String(ctx.packageSessions);
+  if (ctx.formUrl) {
+    values.formulario = ctx.formTitle ?? '';
+    values.link_formulario = ctx.formUrl;
+  }
   return values;
 }

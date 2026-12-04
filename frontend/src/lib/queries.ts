@@ -15,6 +15,7 @@ import type {
   Patient,
   ProfessionalProfile,
   TeamMember,
+  FormRequest,
 } from '@/types';
 
 export const queryKeys = {
@@ -37,6 +38,7 @@ export const queryKeys = {
   bookingOptions: ['clinic', 'booking-options'] as const,
   patientBilling: (id: string) => ['patients', 'billing', id] as const,
   charges: ['finance', 'charges'] as const,
+  forms: (patientId: string) => ['forms', patientId] as const,
 };
 
 /** Cobrança do paciente: valor da sessão, mensalidade e pacotes. */
@@ -97,6 +99,16 @@ export function usePatientAppointments(patientId: string) {
   return useQuery({
     queryKey: queryKeys.patientAppointments(patientId),
     queryFn: () => api.get<Appointment[]>(`/appointments/by-patient/${patientId}`),
+  });
+}
+
+export function useForms(patientId: string) {
+  return useQuery({
+    queryKey: queryKeys.forms(patientId),
+    queryFn: () => api.get<FormRequest[]>(`/patients/${patientId}/forms`),
+    // Dados clínicos: não reaproveitar cache antigo.
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

@@ -104,6 +104,7 @@ model Clinic {
   subscriptionCharges SubscriptionCharge[]
   whatsappMessages    WhatsAppMessage[]
   sessionPackages     SessionPackage[]
+  formRequests        FormRequest[]
 }
 
 model User {
@@ -172,6 +173,7 @@ model User {
   entriesCreated        FinancialEntry[] @relation("EntryCreatedBy")
   entriesAsProfessional FinancialEntry[] @relation("EntryProfessional")
   packages              SessionPackage[] @relation("PackageProfessional")
+  formRequests          FormRequest[]    @relation("FormProfessional")
   charges               Payment[]        @relation("PaymentProfessional")
 
   @@index([clinicId])
@@ -243,6 +245,7 @@ model Patient {
   whatsappMessages WhatsAppMessage[]
   packages         SessionPackage[]
   payments         Payment[]
+  formRequests     FormRequest[]
 
   @@unique([clinicId, cpf])
   @@index([clinicId, name])
@@ -310,6 +313,8 @@ enum RecordKind {
   REFERRAL
   DOCUMENT
   NOTE
+  // Escala respondida pelo paciente (PHQ-9, GAD-7), com a pontuação
+  ASSESSMENT
 }
 
 model ClinicalRecord {
@@ -580,6 +585,8 @@ enum WaKind {
   // Cobranças da mensalidade e do pacote
   MONTHLY_CHARGE
   PACKAGE_CHARGE
+  // Link de formulário para o paciente responder
+  FORM_LINK
 }
 
 enum WaStatus {
@@ -606,6 +613,8 @@ model WhatsAppMessage {
   appointmentId String?   @db.Uuid
   // Cobrança enviada (mensagem PAYMENT): o link e os valores são lidos dela na hora do envio.
   paymentId     String?   @db.Uuid
+  // Formulário enviado (mensagem FORM_LINK)
+  formRequestId String?   @db.Uuid
   kind          WaKind
   dedupeKey     String    @unique @db.VarChar(120)
   status        WaStatus  @default(PENDING)
@@ -633,4 +642,39 @@ model WhatsAppTemplate {
   variants    String[]
   updatedById String?  @db.Uuid
   updatedAt   DateTime @updatedAt
+}
+
+enum FormKind {
+  ANAMNESIS // ficha de anamnese (respostas abertas)
+  PHQ9 // escala de sintomas depressivos (0 a 27)
+  GAD7 // escala de ansiedade (0 a 21)
+}
+
+enum FormStatus {
+  PENDING
+  ANSWERED
+  CANCELED
+}
+
+// Formulário enviado ao paciente por link (/formulario/<token>). As respostas viram um registro do prontuário
+// do profissional que enviou (criptografado). O resultado (pontuação, faixa, alerta) fica aqui, também criptografado.
+model FormRequest {
+  id             String     @id @default(uuid()) @db.Uuid
+  clinicId       String     @db.Uuid
+  patientId      String     @db.Uuid
+  professionalId String     @db.Uuid
+  kind           FormKind
+  token          String     @unique @db.VarChar(64)
+  status         FormStatus @default(PENDING)
+  expiresAt      DateTime
+  answeredAt     DateTime?
+  resultEnc      String?
+  recordId       String?    @db.Uuid
+  createdAt      DateTime   @default(now())
+
+  clinic       Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient      Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  professional User    @relation("FormProfessional", fields: [professionalId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, professionalId, createdAt])
 }

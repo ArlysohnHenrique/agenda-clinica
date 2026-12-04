@@ -9,6 +9,7 @@ import { SettingsService } from '../settings/settings.service';
 import { ConfigService } from '@nestjs/config';
 import { Env } from '../config/env';
 import { InboundMessage, sleep, WaConnectionService } from './wa-connection.service';
+import { FORM_DEFS } from '../forms/form-defs';
 import { TemplateKey } from './wa-templates';
 import { WaTemplatesService } from './wa-templates.service';
 import { describeWhen, jidPhone, MessageContext, parseReply, phoneKey, templateValues, toInternationalBR } from './wa-text';
@@ -28,9 +29,10 @@ const STALE_AFTER: Partial<Record<WaKind, number>> = {
   REMINDER_MANUAL: 2 * HOUR,
   MONTHLY_CHARGE: 2 * HOUR,
   PACKAGE_CHARGE: 2 * HOUR,
+  FORM_LINK: 2 * HOUR,
 };
 /** Mensagens que a equipe manda na hora, por um botão (não dependem das mensagens automáticas ligadas). */
-const ON_DEMAND = [WaKind.PAYMENT, WaKind.MEETING_LINK, WaKind.REMINDER_MANUAL, WaKind.MONTHLY_CHARGE, WaKind.PACKAGE_CHARGE];
+const ON_DEMAND = [WaKind.PAYMENT, WaKind.MEETING_LINK, WaKind.REMINDER_MANUAL, WaKind.MONTHLY_CHARGE, WaKind.PACKAGE_CHARGE, WaKind.FORM_LINK];
 /** Cobranças: o link e os valores vêm da cobrança (Payment) na hora do envio. */
 const CHARGE_KINDS: WaKind[] = [WaKind.PAYMENT, WaKind.MONTHLY_CHARGE, WaKind.PACKAGE_CHARGE];
 type OnDemandKind = (typeof ON_DEMAND)[number];
@@ -190,6 +192,41 @@ export class WaOutboxService implements OnModuleInit {
       return await this.sendAndReport(created);
     } catch (error) {
       this.logger.warn(`Falha ao enviar cobrança: ${(error as Error).message}`);
+      return { sent: false, reason: 'Não foi possível enviar pelo WhatsApp do sistema' };
+    }
+  }
+
+  /** Formulário (anamnese, PHQ-9, GAD-7): manda o link na hora. Não depende das mensagens automáticas ligadas. */
+  async sendForm(formRequestId: string): Promise<SendNowResult> {
+    if (!this.active) return { sent: false, reason: 'O WhatsApp do sistema não está ligado' };
+    if (!this.connection.isOpen) return { sent: false, reason: 'O WhatsApp do sistema está desconectado' };
+    try {
+      const now = new Date();
+      const form = await this.prisma.formRequest.findUnique({
+        where: { id: formRequestId },
+        select: {
+          clinicId: true,
+          patientId: true,
+          clinic: { select: { plan: true, planExpiresAt: true } },
+          patient: { select: { whatsappOptIn: true, phone: true, anonymizedAt: true, archivedAt: true } },
+        },
+      });
+      if (!form) return { sent: false, reason: 'Formulário não encontrado' };
+      const blocked = this.cannotSend(form.clinic, form.patient, now);
+      if (blocked) return { sent: false, reason: blocked };
+      const created = await this.prisma.whatsAppMessage.create({
+        data: {
+          clinicId: form.clinicId,
+          patientId: form.patientId,
+          formRequestId,
+          kind: WaKind.FORM_LINK,
+          dedupeKey: `FORM_LINK:${formRequestId}:${now.getTime()}`,
+        },
+        include: messageInclude,
+      });
+      return await this.sendAndReport(created);
+    } catch (error) {
+      this.logger.warn(`Falha ao enviar formulário: ${(error as Error).message}`);
       return { sent: false, reason: 'Não foi possível enviar pelo WhatsApp do sistema' };
     }
   }
@@ -455,6 +492,25 @@ export class WaOutboxService implements OnModuleInit {
       }
       if (payment.package) ctx.packageSessions = payment.package.sessions;
     }
+    if (message.kind === 'FORM_LINK') {
+      const form = message.formRequestId
+        ? await this.prisma.formRequest.findUnique({
+            where: { id: message.formRequestId },
+            include: { professional: { select: { name: true, docName: true, whatsappPhone: true } } },
+          })
+        : null;
+      if (!form || form.status !== 'PENDING' || form.expiresAt <= now) {
+        await this.prisma.whatsAppMessage.update({ where: { id: message.id }, data: { status: 'SKIPPED', error: 'Formulário respondido, cancelado ou vencido' } });
+        return false;
+      }
+      ctx = {
+        ...ctx,
+        professionalName: form.professional.docName ?? form.professional.name,
+        contactPhone: form.professional.whatsappPhone,
+        formTitle: FORM_DEFS[form.kind].title,
+        formUrl: `${this.config.get('FRONTEND_URL', { infer: true })}/formulario/${form.token}`,
+      };
+    }
     const text = this.templates.render(this.templateKey(message), templateValues(ctx, message.kind === 'REMINDER_2H' ? 'short' : 'full'));
     const to = toInternationalBR(message.patient.phone ?? '');
     try {
@@ -489,7 +545,7 @@ export class WaOutboxService implements OnModuleInit {
     if (isOnDemand(m.kind)) {
       // Enviada a pedido da equipe: não depende das mensagens automáticas ligadas.
       if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
-      if (m.kind === 'MONTHLY_CHARGE' || m.kind === 'PACKAGE_CHARGE') return null;
+      if (m.kind === 'MONTHLY_CHARGE' || m.kind === 'PACKAGE_CHARGE' || m.kind === 'FORM_LINK') return null;
       if (!appointment) return 'Atendimento não existe mais';
       if (m.kind === 'PAYMENT') return appointment.status === AppointmentStatus.CANCELED ? 'Atendimento cancelado' : null;
       if (!OPEN.includes(appointment.status)) return 'Atendimento não está mais marcado';

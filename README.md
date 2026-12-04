@@ -247,6 +247,15 @@ Na ficha do paciente, aba **Cobrança**:
 
 Sem Mercado Pago conectado, os pacotes funcionam e o pagamento é registrado à mão; a mensalidade automática precisa do Mercado Pago. Os links contam no limite diário de cobranças do plano Gratuito.
 
+### Formulários do paciente: anamnese, PHQ-9 e GAD-7
+
+Na ficha do paciente, aba **Formulários** (profissional e administrador):
+
+- O profissional escolhe **Ficha de anamnese** (perguntas abertas; só o motivo da procura é obrigatório), **PHQ-9** (sintomas depressivos, 0 a 27) ou **GAD-7** (ansiedade, 0 a 21) e manda o link pelo WhatsApp do sistema (texto "Formulário para o paciente", editável no painel) ou copia o link para mandar por onde quiser. O link vale 14 dias e aceita uma resposta só; dá para reenviar ou cancelar enquanto não foi respondido.
+- O paciente abre `/formulario/<link>`, responde pelo celular e as respostas viram um registro no **prontuário do profissional que enviou** (criptografado; tipo *Anamnese* ou *Escala*). Nas escalas, o sistema calcula a pontuação e a faixa (mínima, leve, moderada, moderadamente grave, grave).
+- PHQ-9 com o item 9 (pensamentos de se ferir) acima de zero: aviso em vermelho para o profissional, e o paciente vê na hora os contatos do CVV (188) e do SAMU (192).
+- Mesma regra do prontuário: cada profissional vê só os formulários que enviou; nem o administrador vê os de outro profissional, e a recepção não tem acesso.
+
 ### Confirmação de e-mail no cadastro (Brevo)
 
 Sem configuração, o cadastro entra direto, como antes. Para pedir a confirmação do e-mail:

@@ -24,6 +24,7 @@ import { MaintenanceModule } from './maintenance/maintenance.module';
 import { PatientsModule } from './patients/patients.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PatientBillingModule } from './patient-billing/patient-billing.module';
+import { FormsModule } from './forms/forms.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RecordsModule } from './records/records.module';
 import { RemindersModule } from './reminders/reminders.module';
@@ -59,6 +60,7 @@ import { UsersModule } from './users/users.module';
     EmailModule,
     PaymentsModule,
     PatientBillingModule,
+    FormsModule,
     PlatformModule,
     BillingModule,
   ],

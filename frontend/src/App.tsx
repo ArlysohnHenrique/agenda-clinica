@@ -14,6 +14,7 @@ import { PatientDocumentPage } from './pages/PatientDocumentPage';
 import { PatientsPage } from './pages/PatientsPage';
 import { PlatformPage } from './pages/PlatformPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
+import { PublicFormPage } from './pages/PublicFormPage';
 import { PublicPaymentPage } from './pages/PublicPaymentPage';
 import { ReceiptPage } from './pages/ReceiptPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -27,6 +28,7 @@ export function App() {
       {/* Página pública do paciente: fica fora do controle de login. */}
       <Route path="/agendar/:slug" element={<PublicBookingPage />} />
       <Route path="/pagar/:token" element={<PublicPaymentPage />} />
+      <Route path="/formulario/:token" element={<PublicFormPage />} />
       {/* Apresentação do sistema para quem ainda não tem conta. */}
       <Route path="/conheca" element={<LandingPage />} />
       <Route path="*" element={<PrivateApp />} />

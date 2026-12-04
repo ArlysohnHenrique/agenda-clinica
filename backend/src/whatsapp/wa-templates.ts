@@ -16,6 +16,7 @@ export const TEMPLATE_KEYS = [
   'MEETING_LINK',
   'MONTHLY_CHARGE',
   'PACKAGE_CHARGE',
+  'FORM_LINK',
   'REPLY_CONFIRMED',
   'REPLY_CANCELED',
   'REPLY_RESCHEDULE',
@@ -54,6 +55,8 @@ export const PLACEHOLDERS = {
   mes: { label: 'Mês da mensalidade', example: 'dezembro' },
   sessoes: { label: 'Bloco com as sessões cobradas (quantas e os dias)', example: '4 sessões: 03/12, 10/12, 17/12 e 24/12' },
   quantidade: { label: 'Quantas sessões tem o pacote', example: '4' },
+  formulario: { label: 'Nome do formulário', example: 'Ficha de anamnese' },
+  link_formulario: { label: 'Link para responder o formulário', example: 'https://exemplo.com/formulario/abc123' },
 } satisfies Record<string, PlaceholderDef>;
 export type Placeholder = keyof typeof PLACEHOLDERS;
 
@@ -168,6 +171,16 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
     defaults: [
       `Olá, {nome}! Segue o link para pagar o seu pacote de {quantidade} sessões com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
       `Oi, {nome}! Aqui está o link do seu novo pacote de {quantidade} sessões com {profissional}:\n\n{link_pagamento}\n\n{valores}\n\n${FOOTER}`,
+    ],
+  },
+  FORM_LINK: {
+    label: 'Formulário para o paciente',
+    description: 'Sai quando o profissional envia um formulário (anamnese, PHQ-9, GAD-7) na ficha do paciente. O link vale 14 dias.',
+    placeholders: ['nome', 'clinica', 'profissional', 'contato', 'telefone_clinica', 'formulario', 'link_formulario'],
+    required: ['link_formulario'],
+    defaults: [
+      `Olá, {nome}! {profissional} pediu para você responder: *{formulario}*. Leva poucos minutos e as respostas vão direto para o(a) profissional, com sigilo.\n\n{link_formulario}\n\n${FOOTER}`,
+      `Oi, {nome}! Antes da próxima sessão, {profissional} pediu que você responda: *{formulario}*. As respostas são sigilosas e vão só para o(a) profissional.\n\n{link_formulario}\n\n${FOOTER}`,
     ],
   },
   REPLY_CONFIRMED: {

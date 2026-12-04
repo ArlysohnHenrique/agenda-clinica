@@ -127,6 +127,15 @@ describe('textos padrão', () => {
     expect(pkg).toContain('Valor: R$ 600,00 (PIX ou cartão)');
   });
 
+  it('formulário leva o nome e o link', () => {
+    for (const text of all('FORM_LINK', { ...ctx, when: undefined, formTitle: 'Questionário PHQ-9', formUrl: 'https://x.test/formulario/abc' })) {
+      expect(text).toContain('Dra. Paula');
+      expect(text).toContain('*Questionário PHQ-9*');
+      expect(text).toContain('https://x.test/formulario/abc');
+      expect(text).not.toMatch(/\{\w+\}/);
+    }
+  });
+
   it('sem telefone da clínica, o bloco de contato some sem deixar linha vazia', () => {
     const text = all('CANCELED', { ...ctx, contactPhone: null })[0];
     expect(text).not.toContain('Para falar');

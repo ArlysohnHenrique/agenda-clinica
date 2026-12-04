@@ -14,17 +14,19 @@ import { PrivacyPanel } from '@/features/patients/PrivacyPanel';
 import { PatientMessagesPanel } from '@/features/whatsapp/PatientMessagesPanel';
 import { PatientBillingPanel } from '@/features/patient-billing/PatientBillingPanel';
 import { RecordsPanel } from '@/features/records/RecordsPanel';
+import { FormsPanel } from '@/features/forms/FormsPanel';
 import { formatCpf, formatDateOnly, formatMoney, formatPhone, STATUS_LABEL, STATUS_STYLE } from '@/lib/format';
 import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { useEntries, usePatient, usePatientAppointments } from '@/lib/queries';
 import type { Role } from '@/types';
 
-type Tab = 'atendimentos' | 'cobranca' | 'prontuario' | 'financeiro' | 'mensagens' | 'privacidade';
+type Tab = 'atendimentos' | 'cobranca' | 'prontuario' | 'formularios' | 'financeiro' | 'mensagens' | 'privacidade';
 
 const TABS: { id: Tab; label: string; roles: Role[] }[] = [
   { id: 'atendimentos', label: 'Atendimentos', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
   { id: 'cobranca', label: 'Cobrança', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
   { id: 'prontuario', label: 'Prontuário', roles: ['ADMIN', 'PROFESSIONAL'] },
+  { id: 'formularios', label: 'Formulários', roles: ['ADMIN', 'PROFESSIONAL'] },
   { id: 'financeiro', label: 'Financeiro', roles: ['ADMIN', 'RECEPTIONIST'] },
   { id: 'mensagens', label: 'Mensagens', roles: ['ADMIN', 'PROFESSIONAL', 'RECEPTIONIST'] },
   { id: 'privacidade', label: 'Privacidade', roles: ['ADMIN'] },
@@ -119,6 +121,7 @@ export function PatientDetailPage() {
         {tab === 'atendimentos' && <AppointmentsTab patientId={patient.id} />}
         {tab === 'cobranca' && <PatientBillingPanel patientId={patient.id} />}
         {tab === 'prontuario' && <RecordsPanel patientId={patient.id} />}
+        {tab === 'formularios' && <FormsPanel patientId={patient.id} />}
         {tab === 'financeiro' && <FinanceTab patient={{ id: patient.id, name: patient.name }} />}
         {tab === 'mensagens' && <PatientMessagesPanel patient={patient} />}
         {tab === 'privacidade' && <PrivacyPanel patient={patient} />}
