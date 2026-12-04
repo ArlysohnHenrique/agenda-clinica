@@ -111,7 +111,7 @@ export class BookingService {
       if (!slot) throw new ConflictException('Este horário não está mais disponível. Escolha outro.');
       await assertNoOverlap(tx, dto.professionalId, slot.start, slot.end);
 
-      const patientId = await this.findOrCreatePatient(tx, clinic.id, dto);
+      const { patientId, warnings } = await this.findOrCreatePatient(tx, clinic.id, dto);
       const created = await tx.appointment.create({
         data: {
           clinicId: clinic.id,
@@ -122,6 +122,8 @@ export class BookingService {
           source: AppointmentSource.ONLINE,
           // Com valor, o atendimento já entra como "A receber" (ou é pago agora pelo link).
           priceCents: option?.priceCents ?? null,
+          // Divergências com o cadastro ficam para a clínica conferir (nunca aparecem na página pública).
+          notes: warnings.length ? `Agendado pelo site — conferir: ${warnings.join(' ')}`.slice(0, 1000) : null,
         },
         select: { id: true, startsAt: true, endsAt: true, priceCents: true, professional: { select: { name: true, whatsappPhone: true } } },
       });
@@ -230,27 +232,45 @@ export class BookingService {
   }
 
   /**
-   * Reaproveita o cadastro só quando telefone E nome batem exatamente,
-   * para não misturar dados de pessoas diferentes que dividem um telefone.
+   * Encontra o paciente pelo CPF (único na clínica) ou cria um novo, sem mudar nenhum cadastro existente:
+   * quem agenda pela página pública não é identificado, então nada do cadastro é revelado nem alterado.
+   * Diferenças entre o que foi digitado e o cadastro viram avisos para a clínica conferir.
    */
-  private async findOrCreatePatient(tx: Tx, clinicId: string, dto: CreateBookingDto): Promise<string> {
-    const existing = await tx.patient.findFirst({
-      where: { clinicId, phone: dto.phone, name: { equals: dto.name, mode: 'insensitive' }, anonymizedAt: null },
-      select: { id: true, archivedAt: true, consentAt: true },
-    });
+  private async findOrCreatePatient(tx: Tx, clinicId: string, dto: CreateBookingDto): Promise<{ patientId: string; warnings: string[] }> {
+    const warnings: string[] = [];
+    const select = { id: true, name: true, phone: true, archivedAt: true, consentAt: true } as const;
+
+    // 1) CPF já cadastrado. 2) Cadastro antigo sem CPF com o mesmo nome e telefone: recebe o CPF informado.
+    let existing = await tx.patient.findFirst({ where: { clinicId, cpf: dto.cpf, anonymizedAt: null }, select });
+    if (!existing) {
+      existing = await tx.patient.findFirst({
+        where: { clinicId, cpf: null, phone: dto.phone, name: { equals: dto.name, mode: 'insensitive' }, anonymizedAt: null },
+        select,
+      });
+      if (existing) {
+        await tx.patient.update({ where: { id: existing.id }, data: { cpf: dto.cpf } });
+        warnings.push('CPF informado no site foi adicionado ao cadastro.');
+      }
+    }
+
     if (existing) {
-      // Quem agenda pela página pública não é identificado: basta saber nome e telefone de alguém para
-      // cair aqui. Por isso o cadastro existente não muda (nem a preferência de WhatsApp), só volta à lista
-      // se estava arquivado, para o novo atendimento aparecer. A clínica confirma o resto com o paciente.
+      if (normalizeName(existing.name) !== normalizeName(dto.name)) warnings.push(`Nome informado: "${dto.name}" (no cadastro: "${existing.name}").`);
+      if (existing.phone !== dto.phone) warnings.push(`Telefone informado: ${dto.phone} (no cadastro: ${existing.phone ?? 'nenhum'}).`);
+      // Só volta à lista se estava arquivado, para o novo atendimento aparecer.
       if (existing.archivedAt || !existing.consentAt) {
         await tx.patient.update({ where: { id: existing.id }, data: { archivedAt: null, consentAt: existing.consentAt ?? new Date() } });
       }
-      return existing.id;
+      return { patientId: existing.id, warnings };
     }
+
+    // Paciente novo: o mesmo celular pode ser de outra pessoa da família; não bloqueia, avisa.
+    const samePhone = await tx.patient.findMany({ where: { clinicId, phone: dto.phone, anonymizedAt: null }, select: { name: true }, take: 3 });
+    if (samePhone.length) warnings.push(`Telefone igual ao de: ${samePhone.map((p) => p.name).join(', ')}.`);
     const created = await tx.patient.create({
       data: {
         clinicId,
         name: dto.name,
+        cpf: dto.cpf,
         phone: dto.phone,
         email: dto.email ?? null,
         consentAt: new Date(),
@@ -258,6 +278,11 @@ export class BookingService {
       },
       select: { id: true },
     });
-    return created.id;
+    return { patientId: created.id, warnings };
   }
+}
+
+/** "  joão  da SILVA " → "joao da silva", para comparar nomes sem acento, caixa ou espaços extras. */
+function normalizeName(name: string): string {
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }

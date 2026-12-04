@@ -18,7 +18,7 @@ import {
 import { isValidCpf, NormalizeEmail, OnlyDigits, OptionalText, Trim } from '../common/validation';
 
 @ValidatorConstraint({ name: 'cpf' })
-class CpfConstraint implements ValidatorConstraintInterface {
+export class CpfConstraint implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return typeof value === 'string' && isValidCpf(value);
   }

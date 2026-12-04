@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -11,7 +11,7 @@ import { api, ApiError } from '@/lib/api';
 import { formatCpf } from '@/lib/format';
 import { queryKeys } from '@/lib/queries';
 import { isValidCpf } from '@/lib/validation';
-import type { Patient } from '@/types';
+import type { Paginated, Patient } from '@/types';
 
 const schema = z.object({
   name: z.string().trim().min(2, 'Informe o nome completo').max(120),
@@ -53,6 +53,7 @@ function PatientForm({ patient, onDone }: { patient: Patient | null; onDone: () 
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -66,6 +67,15 @@ function PatientForm({ patient, onDone }: { patient: Patient | null; onDone: () 
       consent: !!patient?.consentAt,
       whatsappOptIn: patient?.whatsappOptIn ?? false,
     },
+  });
+
+  // Mesmo telefone em outro paciente: não bloqueia (família divide número), só avisa.
+  const phoneDigits = (watch('phone') ?? '').replace(/\D/g, '');
+  const { data: samePhone = [] } = useQuery({
+    queryKey: ['patients', 'same-phone', phoneDigits],
+    queryFn: () => api.get<Paginated<Patient>>('/patients', { q: phoneDigits, page: 1, pageSize: 5, archived: false }),
+    enabled: /^\d{10,13}$/.test(phoneDigits),
+    select: (page) => page.items.filter((p) => p.id !== patient?.id && p.phone?.replace(/\D/g, '') === phoneDigits),
   });
 
   const mutation = useMutation({
@@ -105,6 +115,12 @@ function PatientForm({ patient, onDone }: { patient: Patient | null; onDone: () 
         <Input label="Telefone / WhatsApp" inputMode="tel" placeholder="(11) 99999-9999" error={errors.phone?.message} {...register('phone')} />
         <Input label="E-mail" type="email" error={errors.email?.message} {...register('email')} />
       </div>
+      {samePhone.length > 0 && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Este telefone também está no cadastro de <strong>{samePhone.map((p) => p.name).join(', ')}</strong>. Se for outra pessoa da família, pode salvar
+          normalmente; se for o mesmo paciente, use o cadastro existente para não duplicar.
+        </p>
+      )}
       <Textarea label="Observações" hint="Informações administrativas. Dados clínicos vão no prontuário." error={errors.notes?.message} {...register('notes')} />
       <div className="space-y-1 rounded-xl border border-slate-100 p-3">
         <Checkbox

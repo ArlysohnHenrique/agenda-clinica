@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { buildBookingNotice, saveBookingNotice, type BookingNotice } from '@/features/booking/notice';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
+import { isValidCpf } from '@/lib/validation';
 import type { BookingConfirmation, DurationOption, PublicClinic } from '@/types';
 
 const DAYS_SHOWN = 21;
@@ -35,6 +36,7 @@ function dayLabel(ymd: string) {
 
 const schema = z.object({
   name: z.string().trim().min(2, 'Informe seu nome completo').max(120),
+  cpf: z.string().trim().refine(isValidCpf, 'CPF inválido'),
   phone: z
     .string()
     .trim()
@@ -307,7 +309,7 @@ function BookingForm({
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', phone: '', email: '', whatsappOptIn: true, website: '' },
+    defaultValues: { name: '', cpf: '', phone: '', email: '', whatsappOptIn: true, website: '' },
   });
 
   const mutation = useMutation({
@@ -351,6 +353,15 @@ function BookingForm({
       className="space-y-4"
       noValidate
     >
+      <Input
+        label="CPF"
+        inputMode="numeric"
+        placeholder="000.000.000-00"
+        maxLength={14}
+        hint="Usado só para identificar seu cadastro na clínica."
+        error={errors.cpf?.message}
+        {...register('cpf')}
+      />
       <Input label="Nome completo" autoComplete="name" error={errors.name?.message} {...register('name')} />
       <Input label="Celular (WhatsApp)" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 99999-9999" error={errors.phone?.message} {...register('phone')} />
       <Input label="E-mail (opcional)" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />

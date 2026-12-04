@@ -1,7 +1,7 @@
 /**
  * Agendamento online pela página pública: valor, pagamento na hora, limites contra robôs e cadastro de paciente existente.
  * Roda contra um PostgreSQL de TESTE, como o security.e2e-spec.
- * (A rota de agendar aceita 5 pedidos por hora por IP: este arquivo faz no máximo 4.)
+ * (A rota de agendar aceita 5 pedidos por hora por IP: este arquivo faz exatamente 5.)
  */
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { Test } from '@nestjs/testing';
@@ -14,6 +14,20 @@ const unique = Date.now().toString(36);
 const PASSWORD = 'senhaDeTeste123';
 const SLUG = `agenda-${unique}`;
 const PHONE = '11955554444';
+
+/** CPF válido diferente a cada rodada (o CPF é único por clínica). */
+function makeCpf(seed: number): string {
+  const base = String(100_000_000 + ((Date.now() + seed * 7919) % 899_999_999)).slice(0, 9).split('').map(Number);
+  const digit = (nums: number[]) => {
+    const rest = (nums.reduce((sum, n, i) => sum + n * (nums.length + 1 - i), 0) * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  const d1 = digit(base);
+  return [...base, d1, digit([...base, d1])].join('');
+}
+const CPF_MARIA = makeCpf(1);
+const CPF_CARLOS = makeCpf(2);
+const CPF_JOANA = makeCpf(3);
 
 describe('agendamento online (e2e)', () => {
   let app: NestExpressApplication;
@@ -28,7 +42,7 @@ describe('agendamento online (e2e)', () => {
     server()
       .post(`/api/public/booking/${SLUG}/appointments`)
       .set(H)
-      .send({ professionalId, startsAt, name: 'Maria Agendada', phone, consent: true, minutes: 60, ...extra });
+      .send({ professionalId, startsAt, name: 'Maria Agendada', cpf: CPF_MARIA, phone, consent: true, minutes: 60, ...extra });
 
   beforeAll(async () => {
     const { AppModule } = await import('../src/app.module');
@@ -61,7 +75,7 @@ describe('agendamento online (e2e)', () => {
     const date = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
     const res = await server().get(`/api/public/booking/${SLUG}/slots`).query({ professionalId, date, minutes: 60 }).expect(200);
     slots = res.body;
-    expect(slots.length).toBeGreaterThan(5);
+    expect(slots.length).toBeGreaterThan(6);
   });
 
   afterAll(async () => {
@@ -69,7 +83,7 @@ describe('agendamento online (e2e)', () => {
     await app?.close();
   });
 
-  it('paciente já cadastrado: o agendamento não muda o cadastro dele (nem a preferência de WhatsApp)', async () => {
+  it('cadastro antigo sem CPF (mesmo nome e telefone): recebe o CPF e não muda o resto (nem a preferência de WhatsApp)', async () => {
     const patient = await prisma.patient.create({
       data: { clinicId, name: 'Maria Agendada', phone: PHONE, whatsappOptIn: true, consentAt: new Date('2025-01-01'), archivedAt: new Date() },
     });
@@ -81,6 +95,7 @@ describe('agendamento online (e2e)', () => {
     expect(after.consentAt).toEqual(new Date('2025-01-01'));
     // Volta para a lista, para o novo atendimento aparecer.
     expect(after.archivedAt).toBeNull();
+    expect(after.cpf).toBe(CPF_MARIA);
     expect(await prisma.patient.count({ where: { clinicId, phone: PHONE } })).toBe(1);
 
     // Sem pagar agora: o atendimento de 1 hora entra com o valor de 1 hora ("A receber") e sem cobrança.
@@ -88,6 +103,22 @@ describe('agendamento online (e2e)', () => {
     expect(appointment.priceCents).toBe(8000);
     expect(appointment.endsAt.getTime() - appointment.startsAt.getTime()).toBe(60 * 60_000);
     expect(appointment.payments).toHaveLength(0);
+    expect(appointment.notes).toContain('CPF informado no site foi adicionado ao cadastro');
+  });
+
+  it('CPF já cadastrado: agenda para esse paciente sem mostrar nem mudar o cadastro, e avisa a clínica das diferenças', async () => {
+    const carlos = await prisma.patient.create({ data: { clinicId, name: 'Carlos Cadastro', cpf: CPF_CARLOS, phone: '11911112222', consentAt: new Date() } });
+
+    const res = await book(slots[5], '11933334444', { cpf: CPF_CARLOS, name: 'Outro Nome' }).expect(201);
+    // A resposta pública não traz nada do cadastro.
+    expect(JSON.stringify(res.body)).not.toMatch(/Carlos|11911112222/);
+
+    const after = await prisma.patient.findUniqueOrThrow({ where: { id: carlos.id } });
+    expect(after).toMatchObject({ name: 'Carlos Cadastro', phone: '11911112222' });
+    expect(await prisma.patient.count({ where: { clinicId, cpf: CPF_CARLOS } })).toBe(1);
+    const appointment = await prisma.appointment.findFirstOrThrow({ where: { patientId: carlos.id } });
+    expect(appointment.notes).toContain('Nome informado: "Outro Nome" (no cadastro: "Carlos Cadastro")');
+    expect(appointment.notes).toContain('Telefone informado: 11933334444 (no cadastro: 11911112222)');
   });
 
   it('com valores definidos, o paciente precisa escolher a duração (30 min ou 1 hora)', async () => {
@@ -122,15 +153,17 @@ describe('agendamento online (e2e)', () => {
     await prisma.clinic.update({ where: { id: clinicId }, data: { mpAccessTokenEnc: 'conectado-no-teste', paymentsPassFees: false } });
     expect((await server().get(`/api/public/booking/${SLUG}`).expect(200)).body.acceptsPayments).toBe(true);
 
-    // Meia hora: valor e duração de 30 minutos.
-    const res = await book(slots[4], '11966665555', { payNow: true, minutes: 30 }).expect(201);
+    // Meia hora: valor e duração de 30 minutos. Paciente nova com o celular da Maria (família): cria e avisa.
+    const res = await book(slots[4], PHONE, { payNow: true, minutes: 30, cpf: CPF_JOANA, name: 'Joana Agendada' }).expect(201);
     expect(res.body.priceCents).toBe(5000);
     expect(new Date(res.body.endsAt).getTime() - new Date(res.body.startsAt).getTime()).toBe(30 * 60_000);
     expect(res.body.professionalWhatsapp).toBe('(11) 98888-7777');
     expect(res.body.paymentToken).toEqual(expect.any(String));
 
     const page = await server().get(`/api/public/payments/${res.body.paymentToken}`).expect(200);
-    expect(page.body).toMatchObject({ status: 'PENDING', pixCents: 5000, cardCents: 5000, patientFirstName: 'Maria' });
+    expect(page.body).toMatchObject({ status: 'PENDING', pixCents: 5000, cardCents: 5000, patientFirstName: 'Joana' });
+    const joana = await prisma.patient.findFirstOrThrow({ where: { clinicId, cpf: CPF_JOANA }, include: { appointments: true } });
+    expect(joana.appointments[0].notes).toContain('Telefone igual ao de: Maria Agendada');
   });
 
   it('o mesmo telefone não acumula mais de 3 agendamentos em aberto', async () => {
@@ -158,7 +191,7 @@ describe('agendamento online (e2e)', () => {
         source: 'ONLINE' as const,
       })),
     });
-    // 2 pelo site + 2 do teste anterior + 27 agora = 31 na última hora.
+    // 3 pelo site + 2 do teste anterior + 27 agora = 32 na última hora.
     const res = await book(slots[3], '11977776666').expect(429);
     expect(res.body.message).toContain('Muitos agendamentos');
   });

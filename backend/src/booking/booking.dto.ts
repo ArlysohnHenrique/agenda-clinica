@@ -1,6 +1,7 @@
-import { Equals, IsBoolean, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { Equals, IsBoolean, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Validate } from 'class-validator';
 import { Type } from 'class-transformer';
 import { NormalizeEmail, OnlyDigits, Trim } from '../common/validation';
+import { CpfConstraint } from '../patients/patients.dto';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -33,6 +34,11 @@ export class CreateBookingDto {
   @IsString()
   @Length(2, 120, { message: 'Informe seu nome completo' })
   name: string;
+
+  /** Identifica o paciente no cadastro da clínica (sem mostrar nada do cadastro na página pública). */
+  @OnlyDigits()
+  @Validate(CpfConstraint)
+  cpf: string;
 
   @OnlyDigits()
   @Length(10, 13, { message: 'Telefone inválido' })
