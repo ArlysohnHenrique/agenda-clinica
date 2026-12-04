@@ -13,6 +13,8 @@ Foi inspirado nas funcionalidades públicas do consultorio.me, mas tem layout e 
 
 A conta de demonstração é uma clínica fictícia (Clínica Bem Viver) com agenda das últimas e das próximas duas semanas, pacientes, prontuário, financeiro e a página pública de agendamento em [/agendar/demo-bem-viver](https://agenda-clinica-production-33b706b5.up.railway.app/agendar/demo-bem-viver). Todos os dados são fictícios e podem ser apagados a qualquer momento. Por ser pública, essa conta não troca a senha nem conecta uma conta Google. **Não cadastre dados reais nela.**
 
+Quem abre o endereço principal sem estar logado vê a página de apresentação (`/conheca`), com o botão **Ver demonstração**, que já abre o login com essa conta preenchida.
+
 ```
 projeto/
 ├── backend/   API em NestJS + Prisma + PostgreSQL (TypeScript)

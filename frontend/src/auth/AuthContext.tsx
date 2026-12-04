@@ -45,9 +45,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionExpiredHandler(() => {
       // Só limpa se havia alguém logado. Na checagem inicial (/auth/me ainda em andamento),
       // limpar o cache faria a checagem recomeçar e repetir o 401 sem fim.
-      if (queryClient.getQueryData(ME_KEY)) clearSession();
-      // Quem já está numa tela de visitante (login, cadastro) fica nela.
-      if (!GUEST_PATHS.has(window.location.pathname)) navigate('/login', { replace: true });
+      const hadUser = !!queryClient.getQueryData(ME_KEY);
+      if (hadUser) clearSession();
+      // Quem já está numa tela de visitante (login, cadastro) fica nela. Visitante novo no
+      // endereço principal vai para a apresentação (quem cuida disso é o RequireAuth).
+      const path = window.location.pathname;
+      if (!GUEST_PATHS.has(path) && (hadUser || path !== '/')) navigate('/login', { replace: true });
     });
   }, [clearSession, navigate, queryClient]);
 

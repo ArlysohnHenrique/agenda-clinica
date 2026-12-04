@@ -7,6 +7,7 @@ import { ClinicSettingsPage } from './pages/ClinicSettingsPage';
 import { ConfirmEmailPage } from './pages/ConfirmEmailPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FinancePage } from './pages/FinancePage';
+import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { PatientDetailPage } from './pages/PatientDetailPage';
 import { PatientDocumentPage } from './pages/PatientDocumentPage';
@@ -24,6 +25,8 @@ export function App() {
       {/* Página pública do paciente: fica fora do controle de login. */}
       <Route path="/agendar/:slug" element={<PublicBookingPage />} />
       <Route path="/pagar/:token" element={<PublicPaymentPage />} />
+      {/* Apresentação do sistema para quem ainda não tem conta. */}
+      <Route path="/conheca" element={<LandingPage />} />
       <Route path="*" element={<PrivateApp />} />
     </Routes>
   );

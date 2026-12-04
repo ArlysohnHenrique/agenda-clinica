@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Field';
 import { api, ApiError } from '@/lib/api';
 import type { Me } from '@/types';
 import { AuthShell } from './AuthShell';
+import { DEMO_LOGIN } from './LandingPage';
 
 const schema = z.object({
   email: z.string().trim().email('Informe um e-mail válido'),
@@ -20,13 +21,18 @@ export function LoginPage() {
   const { setUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from;
+  const state = location.state as { from?: string; demo?: boolean } | null;
+  const from = state?.from;
 
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<FormData>({ resolver: zodResolver(schema) });
+  } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    // Vindo do botão "Ver demonstração": já traz a conta pública preenchida.
+    defaultValues: state?.demo ? DEMO_LOGIN : undefined,
+  });
 
   const onSubmit = async (data: FormData) => {
     try {
@@ -52,6 +58,11 @@ export function LoginPage() {
         Ainda não tem conta?{' '}
         <Link to="/cadastro" className="font-medium text-brand-700 hover:underline">
           Cadastre sua clínica
+        </Link>
+      </p>
+      <p className="mt-2 text-center text-sm text-slate-500">
+        <Link to="/conheca" className="hover:underline">
+          Conheça o sistema
         </Link>
       </p>
     </AuthShell>

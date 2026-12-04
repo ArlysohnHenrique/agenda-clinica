@@ -9,6 +9,8 @@ export function RequireAuth() {
   const location = useLocation();
 
   if (isLoading) return <FullScreenLoader />;
+  // Visitante no endereço principal vê a apresentação; nas demais telas, o login.
+  if (!user && location.pathname === '/') return <Navigate to="/conheca" replace />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return <Outlet />;
 }
