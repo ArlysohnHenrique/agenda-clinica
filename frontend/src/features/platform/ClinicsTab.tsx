@@ -72,6 +72,7 @@ export function ClinicsTab() {
                   <td className="px-4 py-3">
                     <p className="font-medium text-slate-900">
                       {c.name} {c.demo && <Badge className="ml-1 bg-amber-100 text-amber-800">demonstração</Badge>}
+                      {c.isTest && <Badge className="ml-1 bg-violet-100 text-violet-800">teste</Badge>}
                     </p>
                     <p className="text-xs text-slate-500">{c.owner ? `${c.owner.name} · ${c.owner.email}` : 'sem administrador'}</p>
                   </td>
@@ -125,6 +126,7 @@ function ClinicDetailView({ clinic }: { clinic: ClinicDetail }) {
   const c = clinic.counts;
   return (
     <div className="space-y-6 text-sm">
+      <TestToggle clinic={clinic} />
       <PlanForm clinic={clinic} />
 
       <section>
@@ -242,5 +244,36 @@ function PlanForm({ clinic }: { clinic: ClinicDetail }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+function TestToggle({ clinic }: { clinic: ClinicDetail }) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (isTest: boolean) => api.put(`/platform/clinics/${clinic.id}/test`, { isTest }),
+    onSuccess: (_data, isTest) => {
+      toast.success(isTest ? 'Marcado como teste: fora dos relatórios' : 'Voltou a contar nos relatórios');
+      void queryClient.invalidateQueries({ queryKey: ['platform'] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível mudar'),
+  });
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-violet-200 bg-violet-50 p-4">
+      <input
+        type="checkbox"
+        className="mt-0.5 size-4 accent-violet-600"
+        checked={clinic.isTest}
+        disabled={mutation.isPending || clinic.demo}
+        onChange={(e) => mutation.mutate(e.target.checked)}
+      />
+      <span>
+        <span className="font-semibold text-slate-900">Cadastro de teste</span>
+        <span className="block text-xs text-slate-600">
+          {clinic.demo
+            ? 'A clínica de demonstração já fica fora dos relatórios.'
+            : 'Fica fora de todos os números do painel (clínicas, pacientes, atendimentos, assinaturas e governança). A conta continua funcionando normalmente.'}
+        </span>
+      </span>
+    </label>
   );
 }

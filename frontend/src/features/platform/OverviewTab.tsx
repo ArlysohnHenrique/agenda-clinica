@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Building2, CalendarCheck, CreditCard, Globe, UserRound, UsersRound } from 'lucide-react';
+import { BadgeDollarSign, Building2, CalendarCheck, CreditCard, Globe, UserRound, UsersRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/misc';
 import { Spinner } from '@/components/ui/Spinner';
@@ -15,15 +15,21 @@ export function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Building2} label="Clínicas cadastradas" value={data.clinics} hint={`+${data.clinicsLast30} nos últimos 30 dias`} />
         <Stat icon={Globe} label="Clínicas ativas (30 dias)" value={data.activeClinicsLast30} hint="Marcaram ao menos um atendimento" />
         <Stat icon={UserRound} label="Contas de usuário" value={data.users} hint={`${data.professionals} profissionais`} />
         <Stat icon={UsersRound} label="Pacientes (total)" value={data.patients} hint="Só a contagem: sem acesso aos dados" />
         <Stat icon={CalendarCheck} label="Atendimentos" value={data.appointments} hint={`${data.appointmentsLast30} criados em 30 dias · ${data.onlineBookingsLast30} online`} />
         <Stat
+          icon={BadgeDollarSign}
+          label="Assinaturas (30 dias)"
+          value={formatMoney(data.subscriptions.last30.cents)}
+          hint={`${data.subscriptions.active} clínicas com plano pago · total ${formatMoney(data.subscriptions.total.cents)}`}
+        />
+        <Stat
           icon={CreditCard}
-          label="Pagamentos online (30 dias)"
+          label="Pagamentos das sessões (30 dias)"
           value={formatMoney(data.payments.last30.cents)}
           hint={`${data.payments.last30.count} pagos · total ${formatMoney(data.payments.total.cents)}`}
         />
@@ -75,7 +81,11 @@ export function OverviewTab() {
           <Usage label="Google (Meet) conectado" value={data.integrations.google} unit="profissionais" />
         </div>
       </Card>
-      {data.demoClinicsHidden > 0 && <p className="text-xs text-slate-500">A clínica de demonstração não entra nestes números.</p>}
+      {(data.hiddenClinics.demo > 0 || data.hiddenClinics.test > 0) && (
+        <p className="text-xs text-slate-500">
+          Fora destes números: {data.hiddenClinics.demo} clínica(s) de demonstração e {data.hiddenClinics.test} cadastro(s) marcado(s) como teste.
+        </p>
+      )}
     </div>
   );
 }

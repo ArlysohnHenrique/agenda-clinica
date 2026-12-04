@@ -75,16 +75,19 @@ model Clinic {
   planCycle             BillingCycle?
   planExpiresAt         DateTime?
   planUpdatedAt         DateTime?
+  // Cadastro de teste (marcado no painel da plataforma): fica fora dos relatórios
+  isTest                Boolean       @default(false)
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
 
-  users            User[]
-  patients         Patient[]
-  appointments     Appointment[]
-  auditLogs        AuditLog[]
-  clinicalRecords  ClinicalRecord[]
-  financialEntries FinancialEntry[]
-  payments         Payment[]
+  users               User[]
+  patients            Patient[]
+  appointments        Appointment[]
+  auditLogs           AuditLog[]
+  clinicalRecords     ClinicalRecord[]
+  financialEntries    FinancialEntry[]
+  payments            Payment[]
+  subscriptionCharges SubscriptionCharge[]
 }
 
 model User {
@@ -400,4 +403,48 @@ model PlatformAuditLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// Preços dos planos e taxas repassadas na assinatura (uma linha só, id = 1). Editados no painel da plataforma.
+model PlatformPricing {
+  id                 Int      @id @default(1)
+  proMonthlyCents    Int      @default(1990)
+  proAnnualCents     Int      @default(20000)
+  clinicMonthlyCents Int      @default(8990)
+  clinicAnnualCents  Int      @default(99990)
+  // Repassa a taxa do Mercado Pago a quem assina (o valor sobe para a plataforma receber o preço cheio)
+  passFees           Boolean  @default(false)
+  pixFeeBps          Int      @default(99) // 0,99%
+  cardFeeBps         Int      @default(498) // 4,98%
+  updatedById        String?  @db.Uuid
+  updatedAt          DateTime @updatedAt
+}
+
+// Cobrança de uma assinatura (Mercado Pago da plataforma). Paga: o plano da clínica é ativado ou estendido.
+model SubscriptionCharge {
+  id          String         @id @default(uuid()) @db.Uuid
+  clinicId    String         @db.Uuid
+  plan        Plan
+  cycle       BillingCycle
+  baseCents   Int
+  pixCents    Int
+  cardCents   Int
+  status      PaymentStatus  @default(PENDING)
+  method      PaymentMethod?
+  paidCents   Int?
+  feeCents    Int?
+  mpPaymentId String?        @unique @db.VarChar(40)
+  paidAt      DateTime?
+  // Período liberado pelo pagamento
+  periodStart DateTime?
+  periodEnd   DateTime?
+  createdById String?        @db.Uuid
+  expiresAt   DateTime
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, createdAt])
+  @@index([status, paidAt])
 }

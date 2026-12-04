@@ -1,6 +1,6 @@
 import { BillingCycle, Plan } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsDate, IsEnum, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsDate, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export class TotpCodeDto {
   @IsString()
@@ -42,3 +42,19 @@ export class ClinicsQuery {
   plan?: Plan;
 }
 
+
+export class SetTestDto {
+  @IsBoolean()
+  isTest!: boolean;
+}
+
+/** Preços em centavos (de R$ 1,00 a R$ 100.000,00) e taxas em centésimos de % (0 a 20%). */
+export class UpdatePricingDto {
+  @IsInt() @Min(100) @Max(10_000_000) proMonthlyCents!: number;
+  @IsInt() @Min(100) @Max(10_000_000) proAnnualCents!: number;
+  @IsInt() @Min(100) @Max(10_000_000) clinicMonthlyCents!: number;
+  @IsInt() @Min(100) @Max(10_000_000) clinicAnnualCents!: number;
+  @IsBoolean() passFees!: boolean;
+  @IsInt() @Min(0) @Max(2000) pixFeeBps!: number;
+  @IsInt() @Min(0) @Max(2000) cardFeeBps!: number;
+}

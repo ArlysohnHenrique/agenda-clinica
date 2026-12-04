@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { ClinicsQuery, TotpCodeDto, UpdatePlanDto, UpdateSettingsDto } from './platform.dto';
+import { ClinicsQuery, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto } from './platform.dto';
 import { AllowLocked, PlatformGuard, type PlatformRequest } from './platform.guard';
 import { Actor, PlatformService } from './platform.service';
 
@@ -64,6 +64,21 @@ export class PlatformController {
   @Put('clinics/:id/plan')
   updatePlan(@Req() req: PlatformRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePlanDto) {
     return this.platform.updatePlan(actor(req), id, dto);
+  }
+
+  @Put('clinics/:id/test')
+  setTest(@Req() req: PlatformRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SetTestDto) {
+    return this.platform.setTest(actor(req), id, dto.isTest);
+  }
+
+  @Get('pricing')
+  pricing() {
+    return this.platform.getPricing();
+  }
+
+  @Put('pricing')
+  updatePricing(@Req() req: PlatformRequest, @Body() dto: UpdatePricingDto) {
+    return this.platform.updatePricing(actor(req), dto);
   }
 
   @Get('settings')

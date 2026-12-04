@@ -28,6 +28,7 @@ import { RecordsModule } from './records/records.module';
 import { RemindersModule } from './reminders/reminders.module';
 import { SettingsModule } from './settings/settings.module';
 import { PlatformModule } from './platform/platform.module';
+import { BillingModule } from './billing/billing.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -57,6 +58,7 @@ import { UsersModule } from './users/users.module';
     EmailModule,
     PaymentsModule,
     PlatformModule,
+    BillingModule,
   ],
   controllers: [HealthController],
   providers: [

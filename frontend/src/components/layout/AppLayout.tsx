@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Building2, CalendarDays, LayoutDashboard, LogOut, Menu, Settings, ShieldCheck, Stethoscope, Users, UsersRound, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Building2, CalendarDays, LayoutDashboard, LogOut, Menu, Settings, ShieldCheck, Stethoscope, Users, UsersRound, Wallet, X } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { to: '/financeiro', label: 'Financeiro', icon: Wallet, roles: ['ADMIN', 'RECEPTIONIST'] },
   { to: '/equipe', label: 'Equipe', icon: Users, roles: ['ADMIN'] },
   { to: '/clinica', label: 'Clínica', icon: Building2, roles: ['ADMIN'] },
+  { to: '/assinatura', label: 'Assinatura', icon: BadgeCheck, roles: ['ADMIN'] },
   { to: '/configuracoes', label: 'Minha conta', icon: Settings },
   { to: '/plataforma', label: 'Plataforma', icon: ShieldCheck, platform: true },
 ];

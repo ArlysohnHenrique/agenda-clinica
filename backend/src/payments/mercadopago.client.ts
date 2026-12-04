@@ -24,6 +24,8 @@ export interface MpAccount {
 }
 
 export interface MpPreferenceInput {
+  /** Nome na fatura do cartão (padrão: CONSULTA). */
+  statementDescriptor?: string;
   title: string;
   amountCents: number;
   method: 'PIX' | 'CARD';
@@ -85,7 +87,7 @@ export async function createPreference(fetchFn: FetchFn, token: string, input: M
     auto_return: 'approved',
     expires: true,
     expiration_date_to: input.expiresAt.toISOString(),
-    statement_descriptor: 'CONSULTA',
+    statement_descriptor: input.statementDescriptor ?? 'CONSULTA',
   });
   return isTestToken(token) && preference.sandbox_init_point ? preference.sandbox_init_point : preference.init_point;
 }

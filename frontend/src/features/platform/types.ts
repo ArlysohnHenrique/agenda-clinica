@@ -31,7 +31,8 @@ export interface Overview {
   payments: { last30: { count: number; cents: number }; total: { count: number; cents: number } };
   integrations: { mercadoPago: number; google: number; onlineBooking: number; reminders: number };
   signupsByMonth: { month: string; clinics: number }[];
-  demoClinicsHidden: number;
+  subscriptions: { active: number; last30: { count: number; cents: number }; total: { count: number; cents: number } };
+  hiddenClinics: { demo: number; test: number };
 }
 
 export interface ClinicRow {
@@ -43,6 +44,7 @@ export interface ClinicRow {
   planCycle: BillingCycle | null;
   planExpiresAt: string | null;
   planExpired: boolean;
+  isTest: boolean;
   owner: { name: string; email: string } | null;
   demo: boolean;
   users: number;
@@ -62,6 +64,7 @@ export interface ClinicDetail {
   planCycle: BillingCycle | null;
   planExpiresAt: string | null;
   planUpdatedAt: string | null;
+  isTest: boolean;
   onlineBookingEnabled: boolean;
   remindersEnabled: boolean;
   mpAccountName: string | null;
@@ -163,6 +166,10 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   VIEW_CLINIC: 'Abriu os detalhes de uma clínica',
   CHANGE_PLAN: 'Mudou o plano',
   UPDATE_SETTINGS: 'Mudou configurações',
+  CHANGE_PRICING: 'Mudou preços ou taxas',
+  MARK_TEST: 'Marcou cadastro como teste',
+  UNMARK_TEST: 'Desmarcou cadastro de teste',
+  SUBSCRIPTION_PAID: 'Assinatura paga (Mercado Pago)',
 };
 
 export const platformKeys = {
@@ -171,6 +178,7 @@ export const platformKeys = {
   clinics: (q: string, plan: string) => ['platform', 'clinics', q, plan] as const,
   clinic: (id: string) => ['platform', 'clinic', id] as const,
   settings: ['platform', 'settings'] as const,
+  pricing: ['platform', 'pricing'] as const,
   governance: ['platform', 'governance'] as const,
   audit: ['platform', 'audit'] as const,
 };
@@ -183,4 +191,24 @@ export function formatDateTime(iso: string | null): string {
 export function formatDate(iso: string | null): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleDateString('pt-BR');
+}
+
+export interface PriceOption {
+  plan: 'PROFESSIONAL' | 'CLINIC';
+  cycle: BillingCycle;
+  baseCents: number;
+  pixCents: number;
+  cardCents: number;
+}
+
+export interface Pricing {
+  proMonthlyCents: number;
+  proAnnualCents: number;
+  clinicMonthlyCents: number;
+  clinicAnnualCents: number;
+  passFees: boolean;
+  pixFeeBps: number;
+  cardFeeBps: number;
+  updatedAt: string;
+  options: PriceOption[];
 }

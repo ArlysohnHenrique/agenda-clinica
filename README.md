@@ -231,10 +231,16 @@ Para desenvolver sem enviar nada, use `EMAIL_PROVIDER=log`: o e-mail, com o link
 - **Acesso:** e-mails da variável `PLATFORM_ADMIN_EMAILS` (separados por vírgula, definida só no Railway) **e** o código de um app autenticador (Google Authenticator, Microsoft Authenticator, Authy). No primeiro acesso, o painel mostra um QR code para ativar. Depois do código, fica liberado por 30 minutos. Quem não está na lista nem vê o painel.
 - **Visão geral:** clínicas, contas, pacientes (só a contagem), atendimentos, pagamentos online, planos, novas clínicas por mês e uso dos recursos. A clínica de demonstração não entra nos números.
 - **Clínicas e planos:** busca por nome, endereço ou e-mail; detalhe com usuários (último acesso, bloqueios, e-mail confirmado) e números; troca do plano (Gratuito, Profissional, Clínica), com ciclo mensal ou anual e data de vencimento.
+- **Cadastro de teste:** no detalhe da clínica, "Cadastro de teste" tira a clínica de todos os números do painel (a conta continua funcionando). A clínica de demonstração já fica fora sozinha.
+- **Preços:** valor mensal e anual dos planos Profissional e Clínica, e se a taxa do Mercado Pago (PIX e cartão, em %) é repassada a quem assina. Vale para as próximas cobranças.
 - **Configurações:** chaves do Google, Mercado Pago (inclusive o Access Token da plataforma, para as assinaturas), Brevo e WhatsApp, contas de demonstração e retenção da auditoria. O valor salvo no painel vale no lugar da variável do Railway, na hora, criptografado no banco; segredos nunca aparecem inteiros. Chaves centrais (banco, login, criptografia do prontuário, a própria lista de administradores) só mudam no Railway.
 - **Governança:** senhas erradas, contas bloqueadas, suspeitas de sessão roubada, consentimento LGPD, exportações e anonimizações, retenção da auditoria, administradores com 2FA (um pode redefinir o do outro) e a trilha de tudo o que foi feito no painel.
 
 O painel nunca mostra nome, CPF, contato ou prontuário de pacientes.
+
+### Assinatura (tela "Assinatura" do administrador da clínica)
+
+A clínica escolhe o plano e o ciclo e paga por PIX ou cartão no Mercado Pago **da plataforma** (Access Token definido no painel, em Configurações). Quando o Mercado Pago avisa que o pagamento foi aprovado, o sistema confere o pagamento na API e ativa o plano na hora: 1 mês ou 1 ano. Renovar antes de vencer soma ao período atual; plano vencido volta a valer como Gratuito. Não há cobrança recorrente automática: cada período é pago de novo pela mesma tela.
 
 ## LGPD: o que o sistema faz e o que depende da clínica
 

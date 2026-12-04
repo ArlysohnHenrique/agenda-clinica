@@ -7,7 +7,9 @@ import { decryptText, encryptText } from '../common/crypto';
 import { Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { ClinicsQuery, UpdatePlanDto } from './platform.dto';
+import { BillingService } from '../billing/billing.service';
+import { effectivePlan } from '../billing/plans';
+import { ClinicsQuery, UpdatePlanDto, UpdatePricingDto } from './platform.dto';
 import { PLATFORM_UNLOCK_MS } from './platform.guard';
 import { generateTotpSecret, totpUri, verifyTotp } from './totp';
 
@@ -33,6 +35,7 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly config: ConfigService<Env, true>,
+    private readonly billing: BillingService,
   ) {
     const recordsKey = Buffer.from(config.get('RECORDS_ENCRYPTION_KEY', { infer: true }), 'base64');
     this.totpKey = Buffer.from(hkdfSync('sha256', recordsKey, Buffer.alloc(0), 'platform-totp', 32));
@@ -158,7 +161,9 @@ export class PlatformService {
     const since30 = new Date(now - 30 * DAY_MS);
     const in7 = new Date(now + 7 * DAY_MS);
     const yearAgo = new Date(new Date(now).getFullYear() - 1, new Date(now).getMonth() + 1, 1);
-    const demoClinicIds = await this.demoClinicIds();
+    // Demonstração e cadastros marcados como teste ficam fora dos números.
+    const { demo, test } = await this.hiddenClinics();
+    const demoClinicIds = [...demo, ...test];
     const realClinic = { id: { notIn: demoClinicIds } };
 
     const [
@@ -180,6 +185,8 @@ export class PlatformService {
       bookingOn,
       remindersOn,
       signups,
+      subs30,
+      subsTotal,
     ] = await Promise.all([
       this.prisma.clinic.count({ where: realClinic }),
       this.prisma.clinic.count({ where: { ...realClinic, createdAt: { gte: since30 } } }),
@@ -190,7 +197,7 @@ export class PlatformService {
       this.prisma.appointment.count({ where: { clinicId: { notIn: demoClinicIds }, createdAt: { gte: since30 } } }),
       this.prisma.appointment.count({ where: { clinicId: { notIn: demoClinicIds }, source: 'ONLINE', createdAt: { gte: since30 } } }),
       this.prisma.appointment.groupBy({ by: ['clinicId'], where: { clinicId: { notIn: demoClinicIds }, createdAt: { gte: since30 } } }),
-      this.prisma.clinic.groupBy({ by: ['plan'], where: realClinic, _count: { _all: true } }),
+      this.prisma.clinic.findMany({ where: realClinic, select: { plan: true, planExpiresAt: true } }),
       this.prisma.clinic.count({ where: { ...realClinic, plan: { not: 'FREE' }, planExpiresAt: { gte: new Date(now), lte: in7 } } }),
       this.prisma.payment.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID', paidAt: { gte: since30 } }, _sum: { paidCents: true }, _count: true }),
       this.prisma.payment.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID' }, _sum: { paidCents: true }, _count: true }),
@@ -199,7 +206,11 @@ export class PlatformService {
       this.prisma.clinic.count({ where: { ...realClinic, onlineBookingEnabled: true } }),
       this.prisma.clinic.count({ where: { ...realClinic, remindersEnabled: true } }),
       this.prisma.clinic.findMany({ where: { ...realClinic, createdAt: { gte: yearAgo } }, select: { createdAt: true } }),
+      this.prisma.subscriptionCharge.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID', paidAt: { gte: since30 } }, _sum: { paidCents: true }, _count: true }),
+      this.prisma.subscriptionCharge.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID' }, _sum: { paidCents: true }, _count: true }),
     ]);
+    // Plano que vale agora (pago e vencido conta como Gratuito)
+    const planCount = (plan: Plan) => plans.filter((c) => effectivePlan(c) === plan).length;
 
     // Cadastros por mês (últimos 12 meses, incluindo o atual)
     const months: { month: string; clinics: number }[] = [];
@@ -223,7 +234,12 @@ export class PlatformService {
       appointments,
       appointmentsLast30: appointments30,
       onlineBookingsLast30: online30,
-      plans: PLANS.map((plan) => ({ plan, clinics: plans.find((p) => p.plan === plan)?._count._all ?? 0 })),
+      plans: PLANS.map((plan) => ({ plan, clinics: planCount(plan) })),
+      subscriptions: {
+        active: plans.filter((c) => effectivePlan(c) !== 'FREE').length,
+        last30: { count: subs30._count, cents: subs30._sum.paidCents ?? 0 },
+        total: { count: subsTotal._count, cents: subsTotal._sum.paidCents ?? 0 },
+      },
       plansExpiringIn7Days: expiring,
       payments: {
         last30: { count: paid30._count, cents: paid30._sum.paidCents ?? 0 },
@@ -231,12 +247,12 @@ export class PlatformService {
       },
       integrations: { mercadoPago: mpConnected, google: googleUsers, onlineBooking: bookingOn, reminders: remindersOn },
       signupsByMonth: months,
-      demoClinicsHidden: demoClinicIds.length,
+      hiddenClinics: { demo: demo.length, test: test.length },
     };
   }
 
   async clinics(query: ClinicsQuery) {
-    const demoClinicIds = new Set(await this.demoClinicIds());
+    const demoClinicIds = new Set((await this.hiddenClinics()).demo);
     const q = query.q?.trim();
     const where: Prisma.ClinicWhereInput = {
       ...(query.plan ? { plan: query.plan } : {}),
@@ -263,6 +279,7 @@ export class PlatformService {
         plan: true,
         planCycle: true,
         planExpiresAt: true,
+        isTest: true,
         users: { where: { role: 'ADMIN' }, orderBy: { createdAt: 'asc' }, take: 1, select: { name: true, email: true } },
         _count: { select: { users: true, patients: true, appointments: true } },
       },
@@ -284,7 +301,8 @@ export class PlatformService {
       plan: r.plan,
       planCycle: r.planCycle,
       planExpiresAt: r.planExpiresAt,
-      planExpired: !!r.planExpiresAt && r.planExpiresAt < new Date(),
+      planExpired: r.plan !== 'FREE' && effectivePlan(r) === 'FREE',
+      isTest: r.isTest,
       owner: r.users[0] ?? null,
       demo: demoClinicIds.has(r.id),
       users: r._count.users,
@@ -309,6 +327,7 @@ export class PlatformService {
         planCycle: true,
         planExpiresAt: true,
         planUpdatedAt: true,
+        isTest: true,
         onlineBookingEnabled: true,
         remindersEnabled: true,
         mpAccessTokenEnc: true,
@@ -346,7 +365,7 @@ export class PlatformService {
     const { mpAccessTokenEnc, users, ...rest } = clinic;
     return {
       ...rest,
-      demo: (await this.demoClinicIds()).includes(id),
+      demo: (await this.hiddenClinics()).demo.includes(id),
       mercadoPagoConnected: !!mpAccessTokenEnc,
       users: users.map(({ sessions, lockedUntil, ...u }) => ({
         ...u,
@@ -411,6 +430,9 @@ export class PlatformService {
     const since24h = new Date(now - DAY_MS);
     const since7 = new Date(now - 7 * DAY_MS);
     const since30 = new Date(now - 30 * DAY_MS);
+    // Cadastros de teste e a demonstração ficam fora dos indicadores.
+    const { demo, test } = await this.hiddenClinics();
+    const c = { clinicId: { notIn: [...demo, ...test] } };
     const [
       failed24h,
       failed7d,
@@ -428,19 +450,19 @@ export class PlatformService {
       oldestAudit,
       auditCount,
     ] = await Promise.all([
-      this.prisma.auditLog.count({ where: { action: 'LOGIN_FAILED', createdAt: { gte: since24h } } }),
-      this.prisma.auditLog.count({ where: { action: 'LOGIN_FAILED', createdAt: { gte: since7 } } }),
-      this.prisma.user.count({ where: { lockedUntil: { gt: new Date(now) } } }),
-      this.prisma.auditLog.count({ where: { action: 'REFRESH_REUSE_DETECTED', createdAt: { gte: since30 } } }),
-      this.prisma.user.count({ where: { emailVerifiedAt: null, emailTokenHash: { not: null } } }),
-      this.prisma.session.count({ where: { revokedAt: null, rotatedAt: null, expiresAt: { gt: new Date(now) } } }),
-      this.prisma.patient.count({ where: { anonymizedAt: null } }),
-      this.prisma.patient.count({ where: { anonymizedAt: null, consentAt: null } }),
-      this.prisma.patient.count({ where: { anonymizedAt: { not: null } } }),
-      this.prisma.auditLog.count({ where: { action: 'EXPORT', createdAt: { gte: since30 } } }),
-      this.prisma.auditLog.count({ where: { action: 'EXPORT' } }),
-      this.prisma.auditLog.count({ where: { action: 'ANONYMIZE', createdAt: { gte: since30 } } }),
-      this.prisma.clinicalRecord.count(),
+      this.prisma.auditLog.count({ where: { ...c, action: 'LOGIN_FAILED', createdAt: { gte: since24h } } }),
+      this.prisma.auditLog.count({ where: { ...c, action: 'LOGIN_FAILED', createdAt: { gte: since7 } } }),
+      this.prisma.user.count({ where: { ...c, lockedUntil: { gt: new Date(now) } } }),
+      this.prisma.auditLog.count({ where: { ...c, action: 'REFRESH_REUSE_DETECTED', createdAt: { gte: since30 } } }),
+      this.prisma.user.count({ where: { ...c, emailVerifiedAt: null, emailTokenHash: { not: null } } }),
+      this.prisma.session.count({ where: { user: c, revokedAt: null, rotatedAt: null, expiresAt: { gt: new Date(now) } } }),
+      this.prisma.patient.count({ where: { ...c, anonymizedAt: null } }),
+      this.prisma.patient.count({ where: { ...c, anonymizedAt: null, consentAt: null } }),
+      this.prisma.patient.count({ where: { ...c, anonymizedAt: { not: null } } }),
+      this.prisma.auditLog.count({ where: { ...c, action: 'EXPORT', createdAt: { gte: since30 } } }),
+      this.prisma.auditLog.count({ where: { ...c, action: 'EXPORT' } }),
+      this.prisma.auditLog.count({ where: { ...c, action: 'ANONYMIZE', createdAt: { gte: since30 } } }),
+      this.prisma.clinicalRecord.count({ where: c }),
       this.prisma.auditLog.findFirst({ orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
       this.prisma.auditLog.count(),
     ]);
@@ -475,11 +497,53 @@ export class PlatformService {
 
   // ---------------------------------------------------------------- apoio
 
-  private async demoClinicIds(): Promise<string[]> {
+  /** Clínicas fora dos relatórios: a demonstração pública e as marcadas como teste no painel. */
+  private async hiddenClinics(): Promise<{ demo: string[]; test: string[] }> {
     const emails = this.settings.get('DEMO_EMAILS');
-    if (emails.length === 0) return [];
-    const users = await this.prisma.user.findMany({ where: { email: { in: emails } }, select: { clinicId: true } });
-    return [...new Set(users.map((u) => u.clinicId))];
+    const [users, tests] = await Promise.all([
+      emails.length ? this.prisma.user.findMany({ where: { email: { in: emails } }, select: { clinicId: true } }) : Promise.resolve([]),
+      this.prisma.clinic.findMany({ where: { isTest: true }, select: { id: true } }),
+    ]);
+    const demo = [...new Set(users.map((u) => u.clinicId))];
+    return { demo, test: tests.map((t) => t.id).filter((id) => !demo.includes(id)) };
+  }
+
+  /** Marca ou desmarca um cadastro como teste (some dos relatórios, continua funcionando). */
+  async setTest(actor: Actor, id: string, isTest: boolean) {
+    const clinic = await this.prisma.clinic.findUnique({ where: { id }, select: { name: true } });
+    if (!clinic) throw new NotFoundException('Clínica não encontrada');
+    await this.prisma.clinic.update({ where: { id }, data: { isTest } });
+    await this.log(actor, isTest ? 'MARK_TEST' : 'UNMARK_TEST', clinic.name);
+    return { ok: true };
+  }
+
+  // ---------------------------------------------------------------- preços
+
+  async getPricing() {
+    const pricing = await this.billing.pricing();
+    return { ...pricing, options: this.billing.options(pricing) };
+  }
+
+  async updatePricing(actor: Actor, dto: UpdatePricingDto) {
+    const before = await this.billing.pricing();
+    const after = await this.prisma.platformPricing.update({ where: { id: 1 }, data: { ...dto, updatedById: actor.user.id } });
+    const money = (c: number) => (c / 100).toFixed(2);
+    const pct = (b: number) => `${(b / 100).toFixed(2)}%`;
+    const fields: [string, string, string][] = [
+      ['Profissional mensal', money(before.proMonthlyCents), money(after.proMonthlyCents)],
+      ['Profissional anual', money(before.proAnnualCents), money(after.proAnnualCents)],
+      ['Clínica mensal', money(before.clinicMonthlyCents), money(after.clinicMonthlyCents)],
+      ['Clínica anual', money(before.clinicAnnualCents), money(after.clinicAnnualCents)],
+      ['Repassar taxa', before.passFees ? 'sim' : 'não', after.passFees ? 'sim' : 'não'],
+      ['Taxa PIX', pct(before.pixFeeBps), pct(after.pixFeeBps)],
+      ['Taxa cartão', pct(before.cardFeeBps), pct(after.cardFeeBps)],
+    ];
+    const detail = fields
+      .filter(([, a, b]) => a !== b)
+      .map(([label, a, b]) => `${label}: ${a} -> ${b}`)
+      .join('; ');
+    await this.log(actor, 'CHANGE_PRICING', undefined, detail || 'sem mudanças');
+    return { ...after, options: this.billing.options(after) };
   }
 
   private async log(actor: Actor, action: string, target?: string, detail?: string): Promise<void> {

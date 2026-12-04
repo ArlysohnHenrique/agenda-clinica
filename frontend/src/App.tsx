@@ -18,6 +18,7 @@ import { PublicPaymentPage } from './pages/PublicPaymentPage';
 import { ReceiptPage } from './pages/ReceiptPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SubscriptionPage } from './pages/SubscriptionPage';
 import { TeamPage } from './pages/TeamPage';
 
 export function App() {
@@ -65,6 +66,7 @@ function PrivateApp() {
             <Route element={<RequireRole roles={['ADMIN']} />}>
               <Route path="equipe" element={<TeamPage />} />
               <Route path="clinica" element={<ClinicSettingsPage />} />
+              <Route path="assinatura" element={<SubscriptionPage />} />
             </Route>
           </Route>
         </Route>
