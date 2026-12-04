@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role, UiTheme } from '@prisma/client';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { NormalizeEmail, OptionalText, PASSWORD_MESSAGE, PASSWORD_REGEX, Trim } from '../common/validation';
@@ -166,4 +166,9 @@ export class UploadImageDto {
   @IsString()
   @MaxLength(700_000, { message: 'Imagem grande demais (máximo de 500 KB)' })
   dataUrl: string;
+}
+
+export class UpdateThemeDto {
+  @IsEnum(UiTheme, { message: 'Tema inválido' })
+  theme!: UiTheme;
 }

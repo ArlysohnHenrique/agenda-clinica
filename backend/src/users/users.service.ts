@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, UiTheme } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { hashPassword, verifyPassword } from '../auth/password';
@@ -85,6 +85,10 @@ export class UsersService {
     if (dto.active === false) await this.auth.revokeAllSessions(id);
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'User', entityId: id });
     return user;
+  }
+
+  async updateTheme(actor: AuthUser, theme: UiTheme): Promise<void> {
+    await this.prisma.user.update({ where: { id: actor.id }, data: { theme } });
   }
 
   async changeOwnPassword(actor: AuthUser, dto: ChangePasswordDto): Promise<void> {

@@ -48,6 +48,7 @@ const publicUserSelect = {
   role: true,
   specialty: true,
   color: true,
+  theme: true,
   clinic: { select: { id: true, name: true } },
 } satisfies Prisma.UserSelect;
 

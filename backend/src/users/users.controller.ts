@@ -6,7 +6,7 @@ import { AuthCookies } from '../auth/auth-cookies';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Roles } from '../common/decorators';
 import { ImageKind, ProfessionalProfile, ProfessionalProfileService } from './professional-profile.service';
-import { ChangePasswordDto, CreateUserDto, UpdateProfessionalProfileDto, UpdateUserDto, UploadImageDto } from './users.dto';
+import { ChangePasswordDto, CreateUserDto, UpdateProfessionalProfileDto, UpdateThemeDto, UpdateUserDto, UploadImageDto } from './users.dto';
 import { UsersService, UserView } from './users.service';
 
 const IMAGE_KINDS = { logo: 'logo', assinatura: 'assinatura' } as const;
@@ -51,6 +51,13 @@ export class UsersController {
   ): Promise<void> {
     await this.users.changeOwnPassword(user, dto);
     this.cookies.clear(res);
+  }
+
+  /** Aparência do sistema: cada pessoa escolhe a sua. */
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Patch('me/theme')
+  async updateTheme(@CurrentUser() user: AuthUser, @Body() dto: UpdateThemeDto): Promise<void> {
+    await this.users.updateTheme(user, dto.theme);
   }
 
   /** Dados profissionais dos documentos. Quem atende (admin e profissional) edita o próprio. */

@@ -1,4 +1,5 @@
 import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/lora';
 import './index.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';

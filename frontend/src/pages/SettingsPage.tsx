@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
 import { Avatar, Card, PageHeader } from '@/components/ui/misc';
+import { AppearanceCard } from '@/features/appearance/AppearanceCard';
 import { GoogleConnectCard } from '@/features/agenda/GoogleConnectCard';
 import { AvailabilityEditor } from '@/features/availability/AvailabilityEditor';
 import { CalendarFeedCard } from '@/features/calendar/CalendarFeedCard';
@@ -78,7 +79,13 @@ export function SettingsPage() {
           <h2 className="font-semibold text-slate-900">Alterar senha</h2>
           <p className="mt-1 text-sm text-slate-500">Por segurança, você sairá de todos os dispositivos.</p>
           <form onSubmit={handleSubmit(onSubmit)} className="mt-6 max-w-md space-y-4" noValidate>
-            <Input label="Senha atual" type="password" autoComplete="current-password" error={errors.currentPassword?.message} {...register('currentPassword')} />
+            <Input
+              label="Senha atual"
+              type="password"
+              autoComplete="current-password"
+              error={errors.currentPassword?.message}
+              {...register('currentPassword')}
+            />
             <Input
               label="Nova senha"
               type="password"
@@ -93,6 +100,10 @@ export function SettingsPage() {
             </Button>
           </form>
         </Card>
+      </div>
+
+      <div className="mt-6">
+        <AppearanceCard />
       </div>
 
       {user.role !== 'RECEPTIONIST' && (

@@ -12,6 +12,54 @@
   --color-brand-700: #0f766e;
   --color-brand-800: #115e59;
   --color-brand-900: #134e4a;
+
+  /* Tema Sereno: verde-sálvia do menu e fonte com serifa dos títulos */
+  --color-sage-50: #f1f4ee;
+  --color-sage-100: #e1e8da;
+  --color-sage-600: #66785a;
+  --color-sage-700: #536248;
+  --font-title: 'Lora Variable', Georgia, ui-serif, serif;
+}
+
+/*
+ * Tema Sereno (escolhido em Minha conta). Troca só as variáveis: todas as telas mudam juntas.
+ * Vale apenas na tela; na impressão (documentos, recibos) fica o visual padrão.
+ */
+@media screen {
+  [data-theme='sereno'] {
+    /* Terracota no lugar do verde-azulado */
+    --color-brand-50: #fbf3ee;
+    --color-brand-100: #f5e2d8;
+    --color-brand-200: #ebc5b3;
+    --color-brand-500: #c8907a;
+    --color-brand-600: #a9644c;
+    --color-brand-700: #8d5040;
+    --color-brand-800: #723f33;
+    --color-brand-900: #5c342b;
+
+    /* Cinzas quentes (areia) e branco creme */
+    --color-white: #fffdf9;
+    --color-slate-50: #f6f1ea;
+    --color-slate-100: #efe8de;
+    --color-slate-200: #e5dbcd;
+    --color-slate-300: #d3c6b5;
+    --color-slate-400: #a89b8d;
+    --color-slate-500: #85796d;
+    --color-slate-600: #675d53;
+    --color-slate-700: #514840;
+    --color-slate-800: #3f3a33;
+    --color-slate-900: #2f2a25;
+
+    /* Cantos mais redondos */
+    --radius-lg: 0.75rem;
+    --radius-xl: 1rem;
+    --radius-2xl: 1.4rem;
+  }
+  [data-theme='sereno'] :is(h1, h2, h3) {
+    font-family: var(--font-title);
+    font-weight: 600;
+    letter-spacing: 0;
+  }
 }
 
 @layer base {

@@ -1,58 +1,32 @@
 import { clsx } from 'clsx';
-import { BadgeCheck, Building2, CalendarDays, LayoutDashboard, LogOut, Menu, Settings, ShieldCheck, Stethoscope, Users, UsersRound, Wallet, X } from 'lucide-react';
-import { useState } from 'react';
+import { LogOut, Menu, Stethoscope, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/misc';
 import { PlanNotices } from '@/features/billing/PlanNotices';
 import { ROLE_LABEL } from '@/lib/format';
-import type { Role } from '@/types';
-
-interface NavItem {
-  to: string;
-  label: string;
-  icon: typeof CalendarDays;
-  roles?: Role[];
-  /** Só para administradores da plataforma. */
-  platform?: boolean;
-}
-
-interface NavSection {
-  title: string;
-  items: NavItem[];
-}
-
-/** Menu em grupos: o que é do dia a dia primeiro, depois a gestão e por fim a conta. */
-const NAV: NavSection[] = [
-  { title: 'Visão geral', items: [{ to: '/', label: 'Painel', icon: LayoutDashboard }] },
-  {
-    title: 'Atendimento',
-    items: [
-      { to: '/agenda', label: 'Agenda', icon: CalendarDays },
-      { to: '/pacientes', label: 'Pacientes e prontuários', icon: UsersRound },
-    ],
-  },
-  {
-    title: 'Gestão da clínica',
-    items: [
-      { to: '/financeiro', label: 'Financeiro', icon: Wallet, roles: ['ADMIN', 'RECEPTIONIST'] },
-      { to: '/equipe', label: 'Equipe', icon: Users, roles: ['ADMIN'] },
-      { to: '/clinica', label: 'Configurações da clínica', icon: Building2, roles: ['ADMIN'] },
-      { to: '/assinatura', label: 'Assinatura', icon: BadgeCheck, roles: ['ADMIN'] },
-    ],
-  },
-  { title: 'Conta', items: [{ to: '/configuracoes', label: 'Minha conta', icon: Settings }] },
-  { title: 'Plataforma', items: [{ to: '/plataforma', label: 'Painel da plataforma', icon: ShieldCheck, platform: true }] },
-];
+import { NAV, type NavItem } from './nav';
+import { SereneLayout } from './SereneLayout';
 
 export function AppLayout() {
   const { user, logout, hasRole } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const serene = user?.theme === 'SERENE';
+  // O tema vale só dentro do sistema: páginas públicas e documentos impressos ficam no visual padrão.
+  useEffect(() => {
+    if (!serene) return;
+    document.documentElement.dataset.theme = 'sereno';
+    return () => {
+      delete document.documentElement.dataset.theme;
+    };
+  }, [serene]);
   if (!user) return null;
 
   const visible = (item: NavItem) => (!item.roles || hasRole(...item.roles)) && (!item.platform || user.platformAdmin);
   // Grupo sem nenhum item liberado para o papel do usuário não aparece.
   const sections = NAV.map((section) => ({ ...section, items: section.items.filter(visible) })).filter((section) => section.items.length > 0);
+  if (serene) return <SereneLayout sections={sections} />;
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -122,7 +96,12 @@ export function AppLayout() {
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} aria-hidden />
           <aside className="absolute inset-y-0 left-0 w-72 overflow-y-auto bg-white shadow-xl">
-            <button type="button" className="absolute right-3 top-3 rounded-lg p-2 text-slate-400" onClick={() => setMobileOpen(false)} aria-label="Fechar menu">
+            <button
+              type="button"
+              className="absolute right-3 top-3 rounded-lg p-2 text-slate-400"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Fechar menu"
+            >
               <X className="size-5" />
             </button>
             {sidebar}

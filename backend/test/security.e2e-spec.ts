@@ -51,6 +51,15 @@ describe('segurança da API (e2e)', () => {
     await app.close();
   });
 
+  it('cada pessoa escolhe a aparência; valor inválido é recusado', async () => {
+    expect((await clinicA.get('/api/auth/me').expect(200)).body.theme).toBe('CLASSIC');
+    await clinicA.patch('/api/users/me/theme').set(H).send({ theme: 'SERENE' }).expect(204);
+    await clinicA.patch('/api/users/me/theme').set(H).send({ theme: 'NEON' }).expect(400);
+    expect((await clinicA.get('/api/auth/me').expect(200)).body.theme).toBe('SERENE');
+    // A outra clínica não é afetada.
+    expect((await clinicB.get('/api/auth/me').expect(200)).body.theme).toBe('CLASSIC');
+  });
+
   it('exige login nas rotas privadas', async () => {
     await request(app.getHttpServer()).get('/api/patients').expect(401);
   });

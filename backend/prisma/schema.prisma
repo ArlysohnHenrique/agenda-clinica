@@ -11,6 +11,12 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Aparência do sistema escolhida por cada pessoa (só a tela; documentos e páginas públicas não mudam).
+enum UiTheme {
+  CLASSIC
+  SERENE
+}
+
 enum Role {
   ADMIN // gerencia a clínica, a equipe e tudo o mais
   PROFESSIONAL // atende pacientes e vê a própria agenda
@@ -99,6 +105,7 @@ model User {
   email                     String    @unique @db.VarChar(254)
   passwordHash              String
   role                      Role
+  theme                     UiTheme   @default(CLASSIC)
   specialty                 String?   @db.VarChar(120)
   // Cor usada na agenda para diferenciar profissionais
   color                     String    @default("#4f46e5") @db.VarChar(7)
