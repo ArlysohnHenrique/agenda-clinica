@@ -45,6 +45,40 @@ export class CreateEntryDto {
   professionalId?: string;
 }
 
+/** Edição de um lançamento: o tipo e o vínculo com paciente/atendimento não mudam. */
+export class UpdateEntryDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1, { message: 'Informe um valor maior que zero' })
+  @Max(100_000_000, { message: 'O valor máximo é R$ 1.000.000,00' })
+  amountCents?: number;
+
+  @IsOptional()
+  @IsEnum(PaymentMethod)
+  method?: PaymentMethod;
+
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @Length(1, 60, { message: 'Informe a categoria' })
+  category?: string;
+
+  @IsOptional()
+  @OptionalText()
+  @IsString()
+  @MaxLength(255)
+  description?: string | null;
+
+  @IsOptional()
+  @Matches(YMD, { message: 'Data inválida' })
+  date?: string;
+
+  /** Profissional do recebimento (null = nenhum). Só vale para entradas sem atendimento vinculado. */
+  @IsOptional()
+  @IsUUID('4')
+  professionalId?: string | null;
+}
+
 export class ListEntriesQuery {
   @Matches(YMD)
   from: string;

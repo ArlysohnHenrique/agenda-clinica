@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Roles } from '../common/decorators';
-import { CreateEntryDto, ListEntriesQuery, SummaryQuery } from './finance.dto';
+import { CreateEntryDto, ListEntriesQuery, SummaryQuery, UpdateEntryDto } from './finance.dto';
 import { EntryView, FinanceService, ReceiptView } from './finance.service';
 import { MonthlySummary } from './summary';
 
@@ -21,6 +21,12 @@ export class FinanceController {
   @Post('entries')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateEntryDto): Promise<EntryView> {
     return this.finance.create(user, dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @Patch('entries/:id')
+  update(@CurrentUser() user: AuthUser, @Param('id', uuid) id: string, @Body() dto: UpdateEntryDto): Promise<EntryView> {
+    return this.finance.update(user, id, dto);
   }
 
   @Roles(Role.ADMIN)

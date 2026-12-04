@@ -130,6 +130,33 @@ describe('segurança da API (e2e)', () => {
       await clinicB.get(url).expect(404);
     });
 
+    it('o administrador corrige um lançamento; recepção e outra clínica não; cancelado não muda', async () => {
+      const created = await clinicA
+        .post('/api/finance/entries')
+        .set(H)
+        .send({ type: 'INCOME', amountCents: 15000, method: 'PIX', category: 'Consulta', date: '2026-12-01', patientId: patientA })
+        .expect(201);
+      const url = `/api/finance/entries/${created.body.id}`;
+
+      const edited = await clinicA
+        .patch(url)
+        .set(H)
+        .send({ amountCents: 18000, method: 'CASH', category: 'Sessão', description: 'Valor corrigido', date: '2026-12-02' })
+        .expect(200);
+      expect(edited.body).toMatchObject({ amountCents: 18000, method: 'CASH', category: 'Sessão', description: 'Valor corrigido', type: 'INCOME' });
+      expect(edited.body.date).toMatch(/^2026-12-02/);
+      expect(edited.body.patient.id).toBe(patientA);
+
+      // Campos que não podem mudar são recusados.
+      await clinicA.patch(url).set(H).send({ type: 'EXPENSE' }).expect(400);
+      await receptionist.patch(url).set(H).send({ amountCents: 1 }).expect(403);
+      await clinicB.patch(url).set(H).send({ amountCents: 1 }).expect(404);
+
+      await clinicA.post(`${url}/cancel`).set(H).expect(201);
+      const blocked = await clinicA.patch(url).set(H).send({ amountCents: 1 }).expect(400);
+      expect(blocked.body.message).toContain('cancelado');
+    });
+
     it('a recepção não registra despesas', async () => {
       await receptionist
         .post('/api/finance/entries')

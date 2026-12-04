@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
-import { Ban, Receipt } from 'lucide-react';
+import { Ban, Pencil, Receipt } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '@/auth/AuthContext';
@@ -10,10 +11,12 @@ import { api, ApiError } from '@/lib/api';
 import { formatDateOnly, formatMoney, METHOD_LABEL } from '@/lib/format';
 import { queryKeys } from '@/lib/queries';
 import type { FinancialEntry } from '@/types';
+import { EntryFormModal } from './EntryFormModal';
 
 export function EntriesTable({ entries, showPatient = true }: { entries: FinancialEntry[]; showPatient?: boolean }) {
   const queryClient = useQueryClient();
   const { hasRole } = useAuth();
+  const [editing, setEditing] = useState<FinancialEntry | null>(null);
 
   const cancel = useMutation({
     mutationFn: (id: string) => api.post<FinancialEntry>(`/finance/entries/${id}/cancel`),
@@ -72,6 +75,11 @@ export function EntriesTable({ entries, showPatient = true }: { entries: Financi
                       </Link>
                     )}
                     {hasRole('ADMIN') && !canceled && (
+                      <Button variant="ghost" size="sm" title="Editar lançamento" aria-label="Editar lançamento" onClick={() => setEditing(entry)}>
+                        <Pencil className="size-4" />
+                      </Button>
+                    )}
+                    {hasRole('ADMIN') && !canceled && (
                       <Button variant="ghost" size="sm" title="Cancelar lançamento" aria-label="Cancelar lançamento" onClick={() => window.confirm('Cancelar este lançamento? Ele continuará no histórico.') && cancel.mutate(entry.id)}>
                         <Ban className="size-4" />
                       </Button>
@@ -83,6 +91,7 @@ export function EntriesTable({ entries, showPatient = true }: { entries: Financi
           })}
         </tbody>
       </table>
+      <EntryFormModal open={editing !== null} preset={editing ? { entry: editing } : {}} onClose={() => setEditing(null)} />
     </div>
   );
 }

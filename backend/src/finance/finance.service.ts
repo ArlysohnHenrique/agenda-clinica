@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { zonedToUtc } from '../common/timezone';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateEntryDto, ListEntriesQuery } from './finance.dto';
+import { CreateEntryDto, ListEntriesQuery, UpdateEntryDto } from './finance.dto';
 import { MonthlySummary, summarize } from './summary';
 
 const MAX_RANGE_DAYS = 366;
@@ -38,8 +38,8 @@ const toDate = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
 /**
  * Financeiro: entradas (recebimentos) e saídas (despesas).
  * - Recepção: registra e consulta recebimentos.
- * - Administrador: tudo, inclusive despesas, cancelamentos e relatórios.
- * Lançamentos nunca são apagados, só cancelados (o histórico fica para auditoria).
+ * - Administrador: tudo, inclusive despesas, correções, cancelamentos e relatórios.
+ * Lançamentos nunca são apagados, só cancelados; correções ficam registradas na auditoria.
  */
 @Injectable()
 export class FinanceService {
@@ -91,6 +91,39 @@ export class FinanceService {
       select: entrySelect,
     });
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'CREATE', entity: 'FinancialEntry', entityId: entry.id });
+    return entry;
+  }
+
+  /** Corrige um lançamento ativo (valor, data, forma, categoria, descrição, profissional). */
+  async update(actor: AuthUser, id: string, dto: UpdateEntryDto): Promise<EntryView> {
+    const current = await this.prisma.financialEntry.findFirst({ where: { id, clinicId: actor.clinicId } });
+    if (!current) throw new NotFoundException('Lançamento não encontrado');
+    if (current.canceledAt) throw new BadRequestException('Lançamento cancelado não pode ser editado');
+
+    let professionalId: string | null | undefined;
+    if (dto.professionalId !== undefined) {
+      if (current.type !== EntryType.INCOME || current.appointmentId) {
+        throw new BadRequestException('O profissional deste lançamento não pode ser alterado');
+      }
+      if (dto.professionalId && !(await this.prisma.user.count({ where: { id: dto.professionalId, clinicId: actor.clinicId } }))) {
+        throw new BadRequestException('Profissional inválido');
+      }
+      professionalId = dto.professionalId;
+    }
+
+    const entry = await this.prisma.financialEntry.update({
+      where: { id },
+      data: {
+        amountCents: dto.amountCents,
+        method: dto.method,
+        category: dto.category,
+        description: dto.description,
+        date: dto.date ? toDate(dto.date) : undefined,
+        professionalId,
+      },
+      select: entrySelect,
+    });
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE', entity: 'FinancialEntry', entityId: id });
     return entry;
   }
 

@@ -41,6 +41,8 @@ export interface EntryPreset {
   appointmentId?: string;
   professionalId?: string;
   amountCents?: number | null;
+  /** Lançamento existente a corrigir (modo edição). */
+  entry?: FinancialEntry;
 }
 
 interface Props {
@@ -50,9 +52,11 @@ interface Props {
 }
 
 export function EntryFormModal({ open, preset, onClose }: Props) {
-  const title = preset.type === 'EXPENSE' ? 'Nova despesa' : 'Registrar recebimento';
+  const editing = preset.entry;
+  const title = editing ? (editing.type === 'EXPENSE' ? 'Editar despesa' : 'Editar recebimento') : preset.type === 'EXPENSE' ? 'Nova despesa' : 'Registrar recebimento';
+  const patient = editing?.patient ?? preset.patient;
   return (
-    <Modal open={open} onClose={onClose} title={title} description={preset.patient ? `Paciente: ${preset.patient.name}` : undefined}>
+    <Modal open={open} onClose={onClose} title={title} description={patient ? `Paciente: ${patient.name}` : undefined}>
       {open && <EntryForm preset={preset} onDone={onClose} />}
     </Modal>
   );
@@ -63,6 +67,7 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
   const { hasRole } = useAuth();
   const { data: team = [] } = useTeam();
   const isAdmin = hasRole('ADMIN');
+  const editing = preset.entry;
   const professionals = team.filter((m) => m.role !== 'RECEPTIONIST');
 
   const {
@@ -72,22 +77,45 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      type: preset.type ?? 'INCOME',
-      amount: centsToInput(preset.amountCents),
-      method: 'PIX',
-      category: preset.type === 'EXPENSE' ? '' : 'Consulta',
-      description: '',
-      date: format(new Date(), 'yyyy-MM-dd'),
-      professionalId: preset.professionalId ?? '',
-    },
+    defaultValues: editing
+      ? {
+          type: editing.type,
+          amount: centsToInput(editing.amountCents),
+          method: editing.method,
+          category: editing.category,
+          description: editing.description ?? '',
+          date: editing.date.slice(0, 10),
+          professionalId: editing.professional?.id ?? '',
+        }
+      : {
+          type: preset.type ?? 'INCOME',
+          amount: centsToInput(preset.amountCents),
+          method: 'PIX',
+          category: preset.type === 'EXPENSE' ? '' : 'Consulta',
+          description: '',
+          date: format(new Date(), 'yyyy-MM-dd'),
+          professionalId: preset.professionalId ?? '',
+        },
   });
   const type = watch('type');
-  const categories = type === 'EXPENSE' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const baseCategories = type === 'EXPENSE' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  // Categoria fora da lista (ex.: "Taxas de pagamento", lançada pelo Mercado Pago) continua disponível na edição.
+  const categories = editing && !baseCategories.includes(editing.category) ? [editing.category, ...baseCategories] : baseCategories;
+  // O profissional só pode ser escolhido em recebimentos sem atendimento vinculado.
+  const canChooseProfessional = type === 'INCOME' && !(editing ? editing.appointment : preset.appointmentId);
 
   const mutation = useMutation({
     mutationFn: (data: FormData) =>
-      api.post<FinancialEntry>('/finance/entries', {
+      editing
+        ? api.patch<FinancialEntry>(`/finance/entries/${editing.id}`, {
+            amountCents: parseMoney(data.amount),
+            method: data.method,
+            category: data.category,
+            description: data.description,
+            date: data.date,
+            ...(canChooseProfessional && { professionalId: data.professionalId || null }),
+          })
+        : api.post<FinancialEntry>('/finance/entries', {
         type: data.type,
         amountCents: parseMoney(data.amount),
         method: data.method,
@@ -100,7 +128,7 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.financeAll });
-      toast.success(type === 'EXPENSE' ? 'Despesa registrada' : 'Recebimento registrado');
+      toast.success(editing ? 'Lançamento atualizado' : type === 'EXPENSE' ? 'Despesa registrada' : 'Recebimento registrado');
       onDone();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Erro ao salvar'),
@@ -108,7 +136,7 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
 
   return (
     <form onSubmit={handleSubmit((data) => mutation.mutate(data))} className="space-y-4" noValidate>
-      {isAdmin && !preset.patient && (
+      {isAdmin && !preset.patient && !editing && (
         <Select label="Tipo" {...register('type')}>
           <option value="INCOME">Entrada (recebimento)</option>
           <option value="EXPENSE">Saída (despesa)</option>
@@ -133,7 +161,7 @@ function EntryForm({ preset, onDone }: { preset: EntryPreset; onDone: () => void
           ))}
         </Select>
       </div>
-      {type === 'INCOME' && !preset.appointmentId && (
+      {canChooseProfessional && (
         <Select label="Profissional (opcional)" {...register('professionalId')}>
           <option value="">Nenhum</option>
           {professionals.map((p) => (
