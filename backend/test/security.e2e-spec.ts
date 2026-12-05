@@ -60,6 +60,11 @@ describe('segurança da API (e2e)', () => {
     expect((await clinicB.get('/api/auth/me').expect(200)).body.theme).toBe('CLASSIC');
   });
 
+  it('o navegador não guarda cópia das respostas da API', async () => {
+    const res = await clinicA.get('/api/patients').expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
   it('exige login nas rotas privadas', async () => {
     await request(app.getHttpServer()).get('/api/patients').expect(401);
   });

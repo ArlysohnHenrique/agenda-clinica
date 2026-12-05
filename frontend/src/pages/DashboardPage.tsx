@@ -26,7 +26,7 @@ import { VideoCallActions } from '@/features/agenda/VideoCallActions';
 import { formatPhone, STATUS_LABEL, STATUS_STYLE } from '@/lib/format';
 import { PaymentBadge } from '@/features/payments/PaymentActions';
 import { api } from '@/lib/api';
-import { useAppointments, usePendingApprovals } from '@/lib/queries';
+import { LIVE, useAppointments, usePendingApprovals } from '@/lib/queries';
 import type { Appointment, AppointmentsSummary } from '@/types';
 import { ApprovalActions } from '@/features/agenda/ApprovalActions';
 
@@ -66,6 +66,7 @@ export function DashboardPage() {
   const { data: summary } = useQuery({
     queryKey: ['appointments', 'summary', range],
     queryFn: () => api.get<AppointmentsSummary>('/appointments/summary', range),
+    ...LIVE,
   });
   const monthLabel = capitalizeFirst(format(month, "MMMM 'de' yyyy", { locale: ptBR }));
   const suffix = period === 'day' ? 'hoje' : period === 'month' ? 'no mês' : 'no total';

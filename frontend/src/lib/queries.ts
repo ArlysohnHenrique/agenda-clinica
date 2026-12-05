@@ -20,6 +20,12 @@ import type {
   WaitlistEntry,
 } from '@/types';
 
+/**
+ * Telas onde as coisas mudam por fora (o paciente responde formulário, marca pelo site, paga, responde no WhatsApp;
+ * outra pessoa da equipe mexe): busca novidades a cada 30 s, só com a aba aberta e visível.
+ */
+export const LIVE = { refetchInterval: 30_000 } as const;
+
 export const queryKeys = {
   team: ['team'] as const,
   patients: (params: { q: string; page: number; archived: boolean }) => ['patients', params] as const,
@@ -48,12 +54,12 @@ export const queryKeys = {
 
 /** Cobrança do paciente: valor da sessão, mensalidade e pacotes. */
 export function usePatientBilling(patientId: string) {
-  return useQuery({ queryKey: queryKeys.patientBilling(patientId), queryFn: () => api.get<PatientBilling>(`/patients/${patientId}/billing`) });
+  return useQuery({ queryKey: queryKeys.patientBilling(patientId), queryFn: () => api.get<PatientBilling>(`/patients/${patientId}/billing`), ...LIVE });
 }
 
 /** Mensalidades e pacotes cobrados nos últimos 60 dias (financeiro). */
 export function useCharges(enabled = true) {
-  return useQuery({ queryKey: queryKeys.charges, queryFn: () => api.get<Charge[]>('/charges'), enabled });
+  return useQuery({ queryKey: queryKeys.charges, queryFn: () => api.get<Charge[]>('/charges'), enabled, ...LIVE });
 }
 
 /** Dados profissionais de quem assina os documentos. */
@@ -93,17 +99,19 @@ export function useAppointments(params: { from: string; to: string; professional
     queryKey: queryKeys.appointments(params),
     queryFn: () => api.get<Appointment[]>('/appointments', params),
     placeholderData: keepPreviousData,
+    ...LIVE,
   });
 }
 
 export function usePatient(id: string) {
-  return useQuery({ queryKey: queryKeys.patient(id), queryFn: () => api.get<Patient>(`/patients/${id}`) });
+  return useQuery({ queryKey: queryKeys.patient(id), queryFn: () => api.get<Patient>(`/patients/${id}`), ...LIVE });
 }
 
 export function usePatientAppointments(patientId: string) {
   return useQuery({
     queryKey: queryKeys.patientAppointments(patientId),
     queryFn: () => api.get<Appointment[]>(`/appointments/by-patient/${patientId}`),
+    ...LIVE,
   });
 }
 
@@ -112,7 +120,7 @@ export function usePendingApprovals(enabled = true) {
     queryKey: queryKeys.pendingApprovals,
     queryFn: () => api.get<Appointment[]>('/appointments/pending'),
     enabled,
-    refetchInterval: 60_000,
+    ...LIVE,
   });
 }
 
@@ -120,11 +128,12 @@ export function useScheduleBlocks(from?: string) {
   return useQuery({
     queryKey: [...queryKeys.scheduleBlocks, from ?? 'now'],
     queryFn: () => api.get<ScheduleBlock[]>(`/schedule-blocks${from ? `?from=${encodeURIComponent(from)}` : ''}`),
+    ...LIVE,
   });
 }
 
 export function useWaitlist(enabled = true) {
-  return useQuery({ queryKey: queryKeys.waitlist, queryFn: () => api.get<WaitlistEntry[]>('/waitlist'), enabled });
+  return useQuery({ queryKey: queryKeys.waitlist, queryFn: () => api.get<WaitlistEntry[]>('/waitlist'), enabled, ...LIVE });
 }
 
 export function useForms(patientId: string) {
@@ -134,6 +143,7 @@ export function useForms(patientId: string) {
     // Dados clínicos: não reaproveitar cache antigo.
     staleTime: 0,
     gcTime: 0,
+    ...LIVE,
   });
 }
 
@@ -145,6 +155,7 @@ export function useRecords(patientId: string, enabled = true) {
     // Dados clínicos: não reaproveitar cache antigo.
     staleTime: 0,
     gcTime: 0,
+    ...LIVE,
   });
 }
 
@@ -153,6 +164,7 @@ export function useEntries(params: { from: string; to: string; patientId?: strin
     queryKey: queryKeys.entries(params),
     queryFn: () => api.get<FinancialEntry[]>('/finance/entries', params),
     placeholderData: keepPreviousData,
+    ...LIVE,
     enabled,
   });
 }
@@ -162,6 +174,7 @@ export function useSummary(month: string, enabled = true) {
     queryKey: queryKeys.summary(month),
     queryFn: () => api.get<MonthlySummary>('/finance/summary', { month }),
     placeholderData: keepPreviousData,
+    ...LIVE,
     enabled,
   });
 }

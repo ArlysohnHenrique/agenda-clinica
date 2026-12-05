@@ -26,6 +26,12 @@ export function configureApp(app: NestExpressApplication): void {
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(cookieParser());
+  // Respostas da API têm dados de pacientes e mudam a toda hora: o navegador não guarda cópia nenhuma
+  // (rotas que querem cache, como o feed da agenda, sobrescrevem com @Header).
+  app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   // Envio de logo/assinatura (imagem em base64): só esta rota aceita corpo maior.
   app.use('/api/users/me/images', json({ limit: '800kb' }));
   app.useBodyParser('json', { limit: '100kb' });
