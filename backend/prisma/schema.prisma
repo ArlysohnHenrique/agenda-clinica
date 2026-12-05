@@ -13,8 +13,8 @@ datasource db {
 
 // Aparência do sistema escolhida por cada pessoa (só a tela; documentos e páginas públicas não mudam).
 enum UiTheme {
-  CLASSIC
-  SERENE
+  BLUE // Azul Clínico (padrão)
+  SAGE // Sálvia
 }
 
 enum Role {
@@ -119,7 +119,7 @@ model User {
   email                     String    @unique @db.VarChar(254)
   passwordHash              String
   role                      Role
-  theme                     UiTheme   @default(CLASSIC)
+  theme                     UiTheme   @default(BLUE)
   specialty                 String?   @db.VarChar(120)
   // Cor usada na agenda para diferenciar profissionais
   color                     String    @default("#4f46e5") @db.VarChar(7)

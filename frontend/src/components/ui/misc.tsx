@@ -16,7 +16,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={clsx('rounded-2xl border border-slate-200/70 bg-white shadow-sm', className)}>{children}</div>;
+  return <div className={clsx('ui-card rounded-2xl border bg-white', className)}>{children}</div>;
 }
 
 export function Badge({ className, children }: { className?: string; children: ReactNode }) {

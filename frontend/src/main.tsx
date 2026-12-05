@@ -1,5 +1,6 @@
 import '@fontsource-variable/plus-jakarta-sans';
-import '@fontsource-variable/lora';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/fraunces';
 import './index.css';
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';

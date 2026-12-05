@@ -28,6 +28,8 @@ projeto/
 | Módulo | Recursos |
 |---|---|
 | **Conta** | Cadastro da clínica (o primeiro usuário vira administrador), login, logout e troca de senha |
+| **Painel** | Resumo do dia, números do período, agenda de hoje, pedidos do site para aprovar, **Acontecendo agora** (questionário respondido, pagamento aprovado e aniversários) e **recebido no mês** com os últimos 6 meses (administrador e recepção) |
+| **Aparência** | Dois temas com menu lateral, escolhidos por pessoa em Configurações → Minha conta: **Azul Clínico** (padrão) e **Sálvia**. Busca de paciente no menu (atalho Ctrl+K) |
 | **Equipe** | Membros com perfil (Administrador, Profissional ou Recepção), especialidade e cor na agenda; desativar acesso |
 | **Pacientes** | Cadastro com validação de CPF, busca, arquivamento e **ficha do paciente** com abas (atendimentos, prontuário, financeiro, privacidade) |
 | **Agenda** | Dia e semana, filtro por profissional, valor do atendimento, situação (agendado, confirmado, atendido, cancelado, faltou) e bloqueio de conflito |

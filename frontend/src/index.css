@@ -13,52 +13,213 @@
   --color-brand-800: #115e59;
   --color-brand-900: #134e4a;
 
-  /* Tema Sereno: verde-sálvia do menu e fonte com serifa dos títulos */
-  --color-sage-50: #f1f4ee;
-  --color-sage-100: #e1e8da;
-  --color-sage-600: #66785a;
-  --color-sage-700: #536248;
-  --font-title: 'Lora Variable', Georgia, ui-serif, serif;
+  --font-title: var(--font-sans);
 }
 
 /*
- * Tema Sereno (escolhido em Minha conta). Troca só as variáveis: todas as telas mudam juntas.
- * Vale apenas na tela; na impressão (documentos, recibos) fica o visual padrão.
+ * Aparência escolhida por cada pessoa em Configurações > Minha conta (Azul Clínico ou Sálvia).
+ * Troca só as variáveis, então todas as telas mudam juntas. Vale apenas dentro do sistema e na tela:
+ * páginas dos pacientes e impressão (documentos, recibos) ficam no visual padrão.
  */
 @media screen {
-  [data-theme='sereno'] {
-    /* Terracota no lugar do verde-azulado */
-    --color-brand-50: #fbf3ee;
-    --color-brand-100: #f5e2d8;
-    --color-brand-200: #ebc5b3;
-    --color-brand-500: #c8907a;
-    --color-brand-600: #a9644c;
-    --color-brand-700: #8d5040;
-    --color-brand-800: #723f33;
-    --color-brand-900: #5c342b;
+  [data-theme='azul'] {
+    --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-title: var(--font-sans);
+    --title-weight: 700;
+    --title-spacing: -0.025em;
+
+    --color-brand-50: #eff4ff;
+    --color-brand-100: #dbe6fe;
+    --color-brand-200: #bfd3fe;
+    --color-brand-500: #3b82f6;
+    --color-brand-600: #2563eb;
+    --color-brand-700: #1d4ed8;
+    --color-brand-800: #1e40af;
+    --color-brand-900: #1e3a8a;
+    --color-slate-50: #f5f7fb;
+
+    --accent-grad: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+    --hero-bg: linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #4f46e5 100%);
+    --hero-text: #ffffff;
+    --hero-glow: rgba(255, 255, 255, 0.16);
+    --hero-chip: rgba(255, 255, 255, 0.12);
+    --hero-chip-border: rgba(255, 255, 255, 0.16);
+    --card-border: #e6eaf2;
+    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.04);
+    --card-shadow-hover: 0 8px 24px -8px rgba(37, 99, 235, 0.18);
+
+    --side-bg: #ffffff;
+    --side-border: #e6eaf2;
+    --side-text: #475569;
+    --side-strong: #0f172a;
+    --side-muted: #94a3b8;
+    --side-hover: #f1f5f9;
+    --side-active-bg: #eff4ff;
+    --side-active-text: #1d4ed8;
+    --side-active-bar: #2563eb;
+    --side-user-bg: #f8fafc;
+  }
+
+  [data-theme='salvia'] {
+    --font-title: 'Fraunces Variable', Georgia, ui-serif, serif;
+    --title-weight: 600;
+    --title-spacing: -0.01em;
+
+    /* Verde-sálvia no lugar da cor principal */
+    --color-brand-50: #edf3ee;
+    --color-brand-100: #dbe7dd;
+    --color-brand-200: #bcd2c1;
+    --color-brand-500: #6b9a80;
+    --color-brand-600: #4f7a63;
+    --color-brand-700: #3f6651;
+    --color-brand-800: #36584a;
+    --color-brand-900: #2b463b;
 
     /* Cinzas quentes (areia) e branco creme */
     --color-white: #fffdf9;
-    --color-slate-50: #f6f1ea;
-    --color-slate-100: #efe8de;
-    --color-slate-200: #e5dbcd;
-    --color-slate-300: #d3c6b5;
-    --color-slate-400: #a89b8d;
-    --color-slate-500: #85796d;
-    --color-slate-600: #675d53;
-    --color-slate-700: #514840;
-    --color-slate-800: #3f3a33;
-    --color-slate-900: #2f2a25;
+    --color-slate-50: #f6f4ef;
+    --color-slate-100: #efebe3;
+    --color-slate-200: #e8e2d6;
+    --color-slate-300: #d6cfc1;
+    --color-slate-400: #9aa39d;
+    --color-slate-500: #7a847e;
+    --color-slate-600: #5b6660;
+    --color-slate-700: #46524b;
+    --color-slate-800: #33403a;
+    --color-slate-900: #22302a;
 
     /* Cantos mais redondos */
     --radius-lg: 0.75rem;
-    --radius-xl: 1rem;
-    --radius-2xl: 1.4rem;
+    --radius-xl: 0.9rem;
+    --radius-2xl: 1.25rem;
+
+    --accent-grad: linear-gradient(135deg, #5f8f75 0%, #3f6651 100%);
+    --hero-bg: linear-gradient(135deg, #dfe8dc 0%, #eef0e2 60%, #f4eadb 100%);
+    --hero-text: #22302a;
+    --hero-glow: rgba(79, 122, 99, 0.14);
+    --hero-chip: rgba(255, 253, 249, 0.7);
+    --hero-chip-border: rgba(79, 122, 99, 0.15);
+    --card-border: #e8e2d6;
+    --card-shadow: 0 1px 2px rgba(60, 50, 30, 0.04), 0 2px 8px rgba(60, 50, 30, 0.03);
+    --card-shadow-hover: 0 10px 30px -12px rgba(79, 122, 99, 0.28);
+
+    --side-bg: #eef0e8;
+    --side-border: #e2e5da;
+    --side-text: #4d5a52;
+    --side-strong: #22302a;
+    --side-muted: #96a098;
+    --side-hover: #e4e8dc;
+    --side-active-bg: #fffdf9;
+    --side-active-text: #2f4d40;
+    --side-active-bar: transparent;
+    --side-user-bg: #e4e8dc;
   }
-  [data-theme='sereno'] :is(h1, h2, h3) {
+
+  [data-theme] :is(h1, h2, h3) {
     font-family: var(--font-title);
+    font-weight: var(--title-weight);
+    letter-spacing: var(--title-spacing);
+  }
+}
+
+/* Peças do visual novo (menu lateral, botão principal, cartões). Sem tema (páginas públicas), caem no padrão. */
+@layer components {
+  .btn-primary {
+    background: var(--accent-grad, var(--color-brand-600));
+    box-shadow: 0 6px 16px -8px var(--color-brand-600);
+  }
+  .btn-primary:not(:disabled):hover {
+    filter: brightness(1.06);
+    box-shadow: 0 10px 22px -8px var(--color-brand-600);
+  }
+  .ui-card {
+    border-color: var(--card-border, color-mix(in srgb, var(--color-slate-200) 70%, transparent));
+    box-shadow: var(--card-shadow, 0 1px 2px rgba(0, 0, 0, 0.05));
+  }
+  .ui-card-hover {
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .ui-card-hover:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--card-shadow-hover);
+  }
+
+  .side {
+    background: var(--side-bg, #fff);
+    border-right: 1px solid var(--side-border, #e2e8f0);
+    color: var(--side-text);
+  }
+  .side-logo {
+    background: var(--accent-grad, var(--color-brand-600));
+    box-shadow: 0 6px 16px -6px var(--color-brand-600);
+  }
+  .side-strong {
+    color: var(--side-strong);
+  }
+  .side-muted {
+    color: var(--side-muted);
+  }
+  .side-search {
+    background: var(--side-hover);
+    color: var(--side-muted);
+  }
+  .side-search:focus-within {
+    background: var(--side-active-bg);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand-600) 30%, transparent);
+  }
+  .side-kbd {
+    border: 1px solid var(--side-border);
+    color: var(--side-muted);
+  }
+  .side-item {
+    position: relative;
+    color: var(--side-text);
+    transition: background 0.15s, color 0.15s;
+  }
+  .side-item:hover {
+    background: var(--side-hover);
+  }
+  .side-item.active {
+    background: var(--side-active-bg);
+    color: var(--side-active-text);
     font-weight: 600;
-    letter-spacing: 0;
+  }
+  .side-item.active::before {
+    content: '';
+    position: absolute;
+    left: -12px;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--side-active-bar);
+  }
+  [data-theme='salvia'] .side-item.active {
+    box-shadow: 0 1px 3px rgba(60, 50, 30, 0.08);
+  }
+  .side-user {
+    background: var(--side-user-bg);
+  }
+
+  .hero {
+    background: var(--hero-bg, var(--color-brand-700));
+    color: var(--hero-text, #fff);
+  }
+  .hero::after {
+    content: '';
+    position: absolute;
+    right: -60px;
+    top: -80px;
+    width: 320px;
+    height: 320px;
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--hero-glow, rgba(255, 255, 255, 0.16)), transparent 65%);
+    pointer-events: none;
+  }
+  .hero-chip {
+    background: var(--hero-chip, rgba(255, 255, 255, 0.12));
+    border: 1px solid var(--hero-chip-border, rgba(255, 255, 255, 0.16));
+    backdrop-filter: blur(6px);
   }
 }
 

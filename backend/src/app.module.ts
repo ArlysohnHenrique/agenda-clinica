@@ -28,6 +28,7 @@ import { FormsModule } from './forms/forms.module';
 import { PortalModule } from './portal/portal.module';
 import { BookingLinkModule } from './booking-link/booking-link.module';
 import { ScheduleBlocksModule } from './schedule-blocks/schedule-blocks.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { WaitlistModule } from './waitlist/waitlist.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RecordsModule } from './records/records.module';
@@ -66,6 +67,7 @@ import { UsersModule } from './users/users.module';
     PatientBillingModule,
     FormsModule,
     ScheduleBlocksModule,
+    DashboardModule,
     BookingLinkModule,
     WaitlistModule,
     PortalModule,

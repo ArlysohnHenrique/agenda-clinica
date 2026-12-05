@@ -11,7 +11,7 @@ export interface Me {
   color: string;
   clinic: { id: string; name: string };
   /** Aparência escolhida em Configurações > Minha conta. */
-  theme?: 'CLASSIC' | 'SERENE';
+  theme?: 'BLUE' | 'SAGE';
   /** Aprova os agendamentos feitos pelo site antes de confirmar. */
   bookingNeedsApproval?: boolean;
   /** WhatsApp em que recebe os avisos (novo agendamento pelo site). */
@@ -428,4 +428,17 @@ export interface PortalView {
   charges: { title: string; baseCents: number; url: string }[];
   forms: { title: string; url: string }[];
   offers: { id: string; startsAt: string; endsAt: string; professionalName: string }[];
+}
+
+/** Painel → "Acontecendo agora". */
+export type ActivityItem =
+  | { kind: 'FORM_ANSWERED'; at: string; patientId: string; patientName: string; title: string }
+  | { kind: 'PAYMENT_PAID'; at: string; patientId: string | null; patientName: string | null; cents: number; method: PaymentMethod | null }
+  | { kind: 'BIRTHDAY'; at: string; patientId: string; patientName: string; when: 'TODAY' | 'TOMORROW' };
+
+/** Painel → recebido nos últimos 6 meses e o que falta receber no mês (administrador e recepção). */
+export interface DashboardFinance {
+  months: { month: string; incomeCents: number }[];
+  receivedCents: number;
+  toReceiveCents: number;
 }

@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import type {
+  ActivityItem,
+  DashboardFinance,
   PaymentSettings,
   Appointment,
   Charge,
@@ -193,4 +195,12 @@ export function useAvailability(userId: string | undefined) {
     queryFn: () => api.get<AvailabilityItem[]>(`/users/${userId}/availability`),
     enabled: !!userId,
   });
+}
+
+export function useDashboardActivity() {
+  return useQuery({ queryKey: ['dashboard', 'activity'], queryFn: () => api.get<ActivityItem[]>('/dashboard/activity'), ...LIVE });
+}
+
+export function useDashboardFinance(enabled: boolean) {
+  return useQuery({ queryKey: ['dashboard', 'finance'], queryFn: () => api.get<DashboardFinance>('/dashboard/finance'), enabled, ...LIVE });
 }

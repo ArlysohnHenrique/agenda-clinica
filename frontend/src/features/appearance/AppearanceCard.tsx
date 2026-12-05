@@ -6,18 +6,18 @@ import { ME_KEY, useAuth } from '@/auth/AuthContext';
 import { Card } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
 
-type Theme = 'CLASSIC' | 'SERENE';
+type Theme = 'BLUE' | 'SAGE';
 
 const OPTIONS: { id: Theme; title: string; text: string }[] = [
-  { id: 'CLASSIC', title: 'Clássico', text: 'Menu lateral, verde-azulado. O padrão.' },
-  { id: 'SERENE', title: 'Sereno', text: 'Menu no topo, tons de areia e terracota.' },
+  { id: 'BLUE', title: 'Azul Clínico', text: 'Branco limpo com azul de confiança. O padrão.' },
+  { id: 'SAGE', title: 'Sálvia', text: 'Verde-sálvia e tons de areia, acolhedor.' },
 ];
 
 /** Aparência do sistema: cada pessoa escolhe a sua (vale em qualquer computador). */
 export function AppearanceCard() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const current: Theme = user?.theme ?? 'CLASSIC';
+  const current: Theme = user?.theme ?? 'BLUE';
   const mutation = useMutation({
     mutationFn: (theme: Theme) => api.patch('/users/me/theme', { theme }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ME_KEY }),
@@ -60,42 +60,27 @@ export function AppearanceCard() {
 
 /** Miniatura de cada tema, com cores fixas (não seguem o tema atual). */
 function Preview({ theme }: { theme: Theme }) {
-  if (theme === 'CLASSIC') {
-    return (
-      <div className="flex h-20 overflow-hidden rounded-xl border border-[#e2e8f0] bg-[#f8fafc]" aria-hidden>
-        <div className="w-10 space-y-1.5 border-r border-[#e2e8f0] bg-[#ffffff] p-1.5">
-          <div className="size-3 rounded bg-[#0d9488]" />
-          <div className="h-1.5 rounded bg-[#ccfbf1]" />
-          <div className="h-1.5 rounded bg-[#e2e8f0]" />
-          <div className="h-1.5 rounded bg-[#e2e8f0]" />
-        </div>
-        <div className="flex-1 space-y-1.5 p-2">
-          <div className="h-2 w-16 rounded bg-[#334155]" />
-          <div className="grid grid-cols-3 gap-1">
-            <div className="h-6 rounded bg-[#ffffff]" />
-            <div className="h-6 rounded bg-[#ffffff]" />
-            <div className="h-6 rounded bg-[#ffffff]" />
-          </div>
-          <div className="h-2.5 w-10 rounded bg-[#0d9488]" />
-        </div>
-      </div>
-    );
-  }
+  const c =
+    theme === 'BLUE'
+      ? { bg: '#f5f7fb', side: '#ffffff', line: '#e6eaf2', accent: '#2563eb', soft: '#eff4ff', hero: 'linear-gradient(135deg,#1e3a8a,#2563eb 55%,#4f46e5)', card: '#ffffff', text: '#0f172a' }
+      : { bg: '#f6f4ef', side: '#eef0e8', line: '#e2e5da', accent: '#4f7a63', soft: '#fffdf9', hero: 'linear-gradient(135deg,#dfe8dc,#eef0e2 60%,#f4eadb)', card: '#fffdf9', text: '#22302a' };
   return (
-    <div className="h-20 overflow-hidden rounded-xl border border-[#e5dbcd] bg-[#f6f1ea]" aria-hidden>
-      <div className="flex items-center gap-1.5 border-b border-[#e5dbcd] bg-[#fffdf9] px-2 py-1.5">
-        <div className="size-3 rounded-full bg-[#a9644c]" />
-        <div className="h-2 w-6 rounded-full bg-[#66785a]" />
-        <div className="h-1.5 w-5 rounded-full bg-[#d3c6b5]" />
-        <div className="h-1.5 w-5 rounded-full bg-[#d3c6b5]" />
+    <div className="flex h-24 overflow-hidden rounded-xl border" style={{ background: c.bg, borderColor: c.line }} aria-hidden>
+      <div className="w-12 space-y-1.5 border-r p-1.5" style={{ background: c.side, borderColor: c.line }}>
+        <div className="size-3.5 rounded" style={{ background: c.accent }} />
+        <div className="h-2 rounded" style={{ background: c.soft, boxShadow: `inset 2px 0 ${c.accent}` }} />
+        <div className="h-1.5 rounded" style={{ background: c.line }} />
+        <div className="h-1.5 rounded" style={{ background: c.line }} />
+        <div className="h-1.5 rounded" style={{ background: c.line }} />
       </div>
-      <div className="space-y-1.5 p-2">
-        <div className="h-2 w-16 rounded-full bg-[#3f3a33]" />
+      <div className="flex-1 space-y-1.5 p-2">
+        <div className="h-6 rounded-md" style={{ background: c.hero }} />
         <div className="grid grid-cols-3 gap-1">
-          <div className="h-5 rounded-lg bg-[#fffdf9]" />
-          <div className="h-5 rounded-lg bg-[#fffdf9]" />
-          <div className="h-5 rounded-lg bg-[#fffdf9]" />
+          <div className="h-5 rounded" style={{ background: c.card, boxShadow: `0 0 0 1px ${c.line}` }} />
+          <div className="h-5 rounded" style={{ background: c.card, boxShadow: `0 0 0 1px ${c.line}` }} />
+          <div className="h-5 rounded" style={{ background: c.card, boxShadow: `0 0 0 1px ${c.line}` }} />
         </div>
+        <div className="h-1.5 w-12 rounded" style={{ background: c.text }} />
       </div>
     </div>
   );

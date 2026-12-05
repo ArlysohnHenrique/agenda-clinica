@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Pencil, Plus, Search, UsersRound } from 'lucide-react';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { Avatar, Card, EmptyState, PageHeader } from '@/components/ui/misc';
@@ -16,7 +16,15 @@ import type { Patient } from '@/types';
 
 export function PatientsPage() {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
+  // A busca do menu lateral chega como ?busca=nome.
+  const [params] = useSearchParams();
+  const fromMenu = params.get('busca');
+  const [search, setSearch] = useState(fromMenu ?? '');
+  useEffect(() => {
+    if (fromMenu === null) return;
+    setSearch(fromMenu);
+    setPage(1);
+  }, [fromMenu]);
   const [page, setPage] = useState(1);
   const [archived, setArchived] = useState(false);
   const [modal, setModal] = useState<{ open: boolean; patient: Patient | null }>({ open: false, patient: null });
