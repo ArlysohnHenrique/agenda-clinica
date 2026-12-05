@@ -139,18 +139,27 @@ export function AgendaPage() {
                 <ChevronRight className="size-4" />
               </Button>
             </div>
-            <Button variant="secondary" size="sm" onClick={() => setBlocksOpen(true)}>
-              <CalendarOff className="size-4" /> Bloqueios
+            {/* Em telas médias (com o menu lateral) só o ícone, para tudo caber numa linha; o nome aparece ao passar o mouse. */}
+            <Button variant="secondary" size="sm" onClick={() => setBlocksOpen(true)} aria-label="Bloqueios" title="Bloqueios (férias, feriados)">
+              <CalendarOff className="size-4" /> <span className="lg:max-2xl:hidden">Bloqueios</span>
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setWaitlistOpen(true)}>
-              <ListOrdered className="size-4" /> Lista de espera
+            <Button variant="secondary" size="sm" onClick={() => setWaitlistOpen(true)} aria-label="Lista de espera" title="Lista de espera">
+              <ListOrdered className="size-4" /> <span className="lg:max-2xl:hidden">Lista de espera</span>
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setBookingLinkOpen(true)}>
-              <Link2 className="size-4" /> Link do autoagendamento
-            </Button>
-            <Button onClick={() => setModal({ mode: 'create', start: nextRoundedSlot(anchor) })}>
-              <Plus className="size-4" /> Agendar
-            </Button>
+            {/* Agendar + link do autoagendamento (o paciente marca sozinho) lado a lado, num botão só. */}
+            <div className="flex">
+              <Button className="rounded-r-none!" onClick={() => setModal({ mode: 'create', start: nextRoundedSlot(anchor) })}>
+                <Plus className="size-4" /> Agendar
+              </Button>
+              <Button
+                className="rounded-l-none! border-l border-white/30 px-3!"
+                onClick={() => setBookingLinkOpen(true)}
+                aria-label="Link do autoagendamento"
+                title="Link do autoagendamento: mandar para os pacientes marcarem sozinhos"
+              >
+                <Link2 className="size-4" />
+              </Button>
+            </div>
           </>
         }
       />
