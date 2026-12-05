@@ -108,6 +108,8 @@ export interface MessageContext {
   /** Aviso ao profissional: celular do paciente e a situação (aprovação ou pagamento). */
   patientPhone?: string | null;
   situation?: string;
+  /** Link da página de autoagendamento. */
+  bookingUrl?: string;
 }
 
 /** "03/12, 10/12 e 17/12" */
@@ -156,5 +158,6 @@ export function templateValues(ctx: MessageContext, options: 'full' | 'short' = 
   values.paciente = ctx.patientName.trim();
   values.celular_paciente = ctx.patientPhone ? formatPhoneBR(ctx.patientPhone) : '';
   values.situacao = ctx.situation ?? '';
+  if (ctx.bookingUrl) values.link_agendamento = ctx.bookingUrl;
   return values;
 }

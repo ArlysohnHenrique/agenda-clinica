@@ -1,7 +1,7 @@
 import { addDays, addMinutes, format, isSameDay, isToday, startOfDay, startOfWeek } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { clsx } from 'clsx';
-import { CalendarOff, ChevronLeft, ChevronRight, ListOrdered, Plus } from 'lucide-react';
+import { CalendarOff, ChevronLeft, ChevronRight, Link2, ListOrdered, Plus } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { toast } from 'sonner';
@@ -16,6 +16,7 @@ import { PATIENT_REPLY_LABEL, STATUS_LABEL } from '@/lib/format';
 import { queryKeys, useAppointments, useScheduleBlocks, useTeam } from '@/lib/queries';
 import type { Appointment, AvailabilityItem, ScheduleBlock } from '@/types';
 import { BlocksModal } from '@/features/agenda/BlocksModal';
+import { BookingLinkModal } from '@/features/agenda/BookingLinkModal';
 import { WaitlistModal } from '@/features/agenda/WaitlistModal';
 
 const DAY_START_HOUR = 7;
@@ -45,6 +46,7 @@ export function AgendaPage() {
   const [modal, setModal] = useState<AppointmentModalState>({ mode: 'closed' });
   const [blocksOpen, setBlocksOpen] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
+  const [bookingLinkOpen, setBookingLinkOpen] = useState(false);
 
   const days = useMemo(() => {
     if (view === 'day') return [anchor];
@@ -143,6 +145,9 @@ export function AgendaPage() {
             <Button variant="secondary" size="sm" onClick={() => setWaitlistOpen(true)}>
               <ListOrdered className="size-4" /> Lista de espera
             </Button>
+            <Button variant="secondary" size="sm" onClick={() => setBookingLinkOpen(true)}>
+              <Link2 className="size-4" /> Link do autoagendamento
+            </Button>
             <Button onClick={() => setModal({ mode: 'create', start: nextRoundedSlot(anchor) })}>
               <Plus className="size-4" /> Agendar
             </Button>
@@ -208,6 +213,7 @@ export function AgendaPage() {
       <AppointmentFormModal state={modal} onClose={() => setModal({ mode: 'closed' })} />
       {blocksOpen && <BlocksModal open onClose={() => setBlocksOpen(false)} />}
       {waitlistOpen && <WaitlistModal open onClose={() => setWaitlistOpen(false)} />}
+      {bookingLinkOpen && <BookingLinkModal open onClose={() => setBookingLinkOpen(false)} />}
     </>
   );
 }

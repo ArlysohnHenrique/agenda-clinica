@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import { ArrowLeft, CalendarCheck, Clock, CreditCard, Stethoscope } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input } from '@/components/ui/Field';
@@ -42,7 +42,9 @@ export function PublicBookingPage() {
     retry: false,
   });
   const clinic = clinicQuery.data;
-  const [professionalId, setProfessionalId] = useState('');
+  // Link mandado pela equipe com o profissional (?profissional=<id>): ele já vem escolhido.
+  const [params] = useSearchParams();
+  const [professionalId, setProfessionalId] = useState(() => params.get('profissional') ?? '');
   // Duração escolhida (30 ou 60 min), quando o profissional tem valores definidos.
   const [minutes, setMinutes] = useState<DurationOption['minutes'] | null>(null);
   const [date, setDate] = useState('');

@@ -23,6 +23,7 @@ export const TEMPLATE_KEYS = [
   'WAITLIST_OFFER',
   'PORTAL_LINK',
   'PRO_NEW_BOOKING',
+  'BOOKING_LINK',
   'REPLY_CONFIRMED',
   'REPLY_CANCELED',
   'REPLY_RESCHEDULE',
@@ -64,6 +65,7 @@ export const PLACEHOLDERS = {
   formulario: { label: 'Nome do formulário', example: 'Ficha de anamnese' },
   link_formulario: { label: 'Link para responder o formulário', example: 'https://exemplo.com/formulario/abc123' },
   link_paciente: { label: 'Link pessoal do paciente (ver, remarcar, cancelar e pagar as sessões)', example: 'https://exemplo.com/paciente/abc123' },
+  link_agendamento: { label: 'Link da página de autoagendamento', example: 'https://exemplo.com/agendar/minha-clinica' },
   paciente: { label: 'Nome completo do paciente', example: 'Ana Beatriz Souza' },
   celular_paciente: { label: 'Celular do paciente', example: '(32) 99958-2048' },
   situacao: {
@@ -249,6 +251,16 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
     placeholders: ['paciente', 'celular_paciente', 'clinica', 'profissional', 'dia', 'data', 'hora', 'situacao'],
     defaults: [
       '📅 *Novo agendamento pelo site*\n\n*{paciente}*\n{dia} às {hora}\nCelular: {celular_paciente}\n\n{situacao}\n\n_Mensagem automática · {clinica}_',
+    ],
+  },
+  BOOKING_LINK: {
+    label: 'Link do autoagendamento',
+    description: 'Sai quando a equipe escolhe pacientes no botão "Link do autoagendamento" da agenda. {profissional} fica vazio quando o link é da clínica toda.',
+    placeholders: ['nome', 'clinica', 'profissional', 'contato', 'telefone_clinica', 'link_agendamento'],
+    required: ['link_agendamento'],
+    defaults: [
+      `Olá, {nome}! Você pode marcar a sua sessão na {clinica} por este link, escolhendo o dia e o horário que forem melhores para você:\n{link_agendamento}\n\n${FOOTER}`,
+      `Oi, {nome}! Para agendar o seu horário na {clinica}, é só escolher pelo link:\n{link_agendamento}\n\n${FOOTER}`,
     ],
   },
   REPLY_CONFIRMED: {

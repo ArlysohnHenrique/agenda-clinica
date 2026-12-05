@@ -42,6 +42,7 @@ const KIND_LABEL: Record<string, string> = {
   WAITLIST_OFFER: 'Lista de espera',
   PORTAL_LINK: 'Link do paciente',
   PRO_NEW_BOOKING: 'Aviso ao profissional',
+  BOOKING_LINK: 'Link do autoagendamento',
 };
 
 const formatPhone = (digits: string) => {

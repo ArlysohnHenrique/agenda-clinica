@@ -609,6 +609,8 @@ enum WaKind {
   PORTAL_LINK
   // Aviso ao profissional: o paciente agendou (ou pediu horário) pelo site
   PRO_NEW_BOOKING
+  // Link do autoagendamento enviado pela equipe (botão na agenda)
+  BOOKING_LINK
 }
 
 enum WaStatus {

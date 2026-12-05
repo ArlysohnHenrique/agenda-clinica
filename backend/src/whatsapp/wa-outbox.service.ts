@@ -38,6 +38,7 @@ const STALE_AFTER: Partial<Record<WaKind, number>> = {
   WAITLIST_OFFER: 3 * HOUR,
   PORTAL_LINK: 2 * HOUR,
   PRO_NEW_BOOKING: 12 * HOUR,
+  BOOKING_LINK: 12 * HOUR,
 };
 /** Mensagens que a equipe manda na hora, por um botão (não dependem das mensagens automáticas ligadas). */
 const ON_DEMAND: WaKind[] = [
@@ -55,7 +56,7 @@ const ON_DEMAND: WaKind[] = [
  * Mensagens que respondem a algo que o paciente ou a equipe fez (pedido de horário, lista de espera, botões):
  * não dependem das mensagens automáticas ligadas na clínica, só do plano e da autorização do paciente.
  */
-const TRANSACTIONAL = [...ON_DEMAND, WaKind.BOOKING_PENDING, WaKind.WAITLIST_OFFER, WaKind.PRO_NEW_BOOKING] as const;
+const TRANSACTIONAL = [...ON_DEMAND, WaKind.BOOKING_PENDING, WaKind.WAITLIST_OFFER, WaKind.PRO_NEW_BOOKING, WaKind.BOOKING_LINK] as const;
 type TransactionalKind =
   | 'PAYMENT'
   | 'MEETING_LINK'
@@ -68,7 +69,8 @@ type TransactionalKind =
   | 'PORTAL_LINK'
   | 'BOOKING_PENDING'
   | 'WAITLIST_OFFER'
-  | 'PRO_NEW_BOOKING';
+  | 'PRO_NEW_BOOKING'
+  | 'BOOKING_LINK';
 const isTransactional = (kind: WaKind): kind is TransactionalKind => (TRANSACTIONAL as readonly WaKind[]).includes(kind);
 /** Mensagens que levam o link pessoal do paciente. */
 const PORTAL_KINDS: WaKind[] = [WaKind.BOOKING_APPROVED, WaKind.WAITLIST_OFFER, WaKind.PORTAL_LINK];
@@ -79,6 +81,12 @@ const REMINDER_KINDS: WaKind[] = [WaKind.REMINDER_24H, WaKind.REMINDER_2H, WaKin
 const PAYMENT_GRACE_MS = 2 * 60_000;
 /** O aviso ao profissional espera uns minutos: quem escolheu pagar agora já costuma ter pago. */
 const PRO_NOTICE_DELAY_MS = 3 * 60_000;
+
+/** Página de autoagendamento; com profissional, ele já vem escolhido. */
+export function bookingLinkUrl(frontend: string, slug: string, professionalId: string | null): string {
+  const url = `${frontend}/agendar/${encodeURIComponent(slug)}`;
+  return professionalId ? `${url}?profissional=${professionalId}` : url;
+}
 
 export interface SendNowResult {
   sent: boolean;
@@ -121,6 +129,8 @@ const messageInclude = {
     select: {
       name: true,
       timezone: true,
+      slug: true,
+      onlineBookingEnabled: true,
       remindersEnabled: true,
       plan: true,
       planExpiresAt: true,
@@ -223,6 +233,22 @@ export class WaOutboxService implements OnModuleInit {
     } catch (error) {
       this.logger.warn(`Falha ao anotar aviso ao profissional: ${(error as Error).message}`);
     }
+  }
+
+  /** Link do autoagendamento para os pacientes escolhidos pela equipe (sai aos poucos pela fila). */
+  async queueBookingLinks(clinicId: string, patientIds: string[], professionalId: string | null): Promise<number> {
+    if (!patientIds.length) return 0;
+    const at = Date.now();
+    const { count } = await this.prisma.whatsAppMessage.createMany({
+      data: patientIds.map((patientId) => ({
+        clinicId,
+        patientId,
+        kind: WaKind.BOOKING_LINK,
+        dedupeKey: `BOOKING_LINK:${patientId}:${professionalId ?? 'all'}:${at}`,
+      })),
+      skipDuplicates: true,
+    });
+    return count;
   }
 
   /** Pedido não aprovado a tempo (cancelado pelo sistema): avisa o paciente pela fila. */
@@ -667,6 +693,18 @@ export class WaOutboxService implements OnModuleInit {
     if (PORTAL_KINDS.includes(message.kind)) {
       ctx.portalUrl = portalUrl(this.config.get('FRONTEND_URL', { infer: true }), await ensurePortalToken(this.prisma, message.patientId));
     }
+    if (message.kind === 'BOOKING_LINK') {
+      // Chave: BOOKING_LINK:<paciente>:<profissional ou all>:<momento>
+      const who = message.dedupeKey.split(':')[2];
+      const pro =
+        who && who !== 'all' ? await this.prisma.user.findFirst({ where: { id: who, clinicId: message.clinicId }, select: { name: true, docName: true, whatsappPhone: true } }) : null;
+      ctx = {
+        ...ctx,
+        bookingUrl: bookingLinkUrl(this.config.get('FRONTEND_URL', { infer: true }), message.clinic.slug ?? '', pro ? who : null),
+        professionalName: pro ? (pro.docName ?? pro.name) : undefined,
+        contactPhone: pro?.whatsappPhone ?? ctx.contactPhone,
+      };
+    }
     const toProfessional = message.kind === 'PRO_NEW_BOOKING';
     if (toProfessional) ctx = { ...ctx, patientPhone: message.patient.phone, situation: await this.bookingSituation(message) };
     const text = this.templates.render(this.templateKey(message), templateValues(ctx, message.kind === 'REMINDER_2H' ? 'short' : 'full'));
@@ -710,6 +748,7 @@ export class WaOutboxService implements OnModuleInit {
     if (isTransactional(m.kind)) {
       // Resposta a algo que o paciente ou a equipe fez: não depende das mensagens automáticas ligadas.
       if (!patient.whatsappOptIn || patient.anonymizedAt || patient.archivedAt || !patient.phone) return 'Paciente sem autorização ou telefone';
+      if (m.kind === 'BOOKING_LINK') return clinic.onlineBookingEnabled && clinic.slug ? null : 'Agendamento online desligado';
       if (m.kind === 'MONTHLY_CHARGE' || m.kind === 'PACKAGE_CHARGE' || m.kind === 'FORM_LINK' || m.kind === 'PORTAL_LINK') return null;
       if (!appointment) return 'Atendimento não existe mais';
       if (m.kind === 'PAYMENT') return appointment.status === AppointmentStatus.CANCELED ? 'Atendimento cancelado' : null;

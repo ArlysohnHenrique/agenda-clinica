@@ -371,6 +371,29 @@ describe('WhatsApp embutido (e2e)', () => {
     expect((await prisma.appointment.findUniqueOrThrow({ where: { id: appt.id } })).status).toBe('SCHEDULED');
   });
 
+  it('link do autoagendamento: vai para os pacientes escolhidos, com o profissional já escolhido', async () => {
+    const quiet = await admin.post('/api/patients').set(H).send({ name: 'Sem Zap', phone: '(32) 98888-1111', consent: true, whatsappOptIn: false }).expect(201);
+    const res = await admin
+      .post('/api/booking-link/send')
+      .set(H)
+      .send({ patientIds: [patientId, quiet.body.id], professionalId: adminId })
+      .expect(200);
+    expect(res.body).toEqual({ queued: 1, skipped: [{ name: 'Sem Zap', reason: 'Não autorizou mensagens pelo WhatsApp' }] });
+
+    expect(await outbox.drain()).toBe(1);
+    expect(lastText()).toContain('Maria!');
+    expect(lastText()).toContain(`/agendar/zap-${unique}?profissional=${adminId}`);
+
+    // Mandar de novo logo em seguida: não repete.
+    const again = await admin.post('/api/booking-link/send').set(H).send({ patientIds: [patientId] }).expect(200);
+    expect(again.body).toEqual({ queued: 0, skipped: [{ name: 'Maria Teste', reason: 'Já recebeu o link nas últimas 12 horas' }] });
+
+    // Agendamento online desligado: não manda.
+    await admin.patch('/api/clinic').set(H).send({ onlineBookingEnabled: false }).expect(200);
+    await admin.post('/api/booking-link/send').set(H).send({ patientIds: [patientId] }).expect(400);
+    await admin.patch('/api/clinic').set(H).send({ onlineBookingEnabled: true }).expect(200);
+  });
+
   it('painel da plataforma mostra o status e os números', async () => {
     const stats = await outbox.stats();
     expect(stats.sentToday).toBeGreaterThan(5);
