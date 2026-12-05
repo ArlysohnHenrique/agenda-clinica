@@ -442,3 +442,13 @@ export interface DashboardFinance {
   receivedCents: number;
   toReceiveCents: number;
 }
+
+/** GET /public/billing/pricing: o que a página de apresentação mostra dos planos. */
+export interface PublicPricing {
+  trialDays: number;
+  /** Taxas somadas ao valor quando a plataforma repassa a taxa do Mercado Pago; null = sem repasse. */
+  fees: { pixFeeBps: number; cardFeeBps: number } | null;
+  free: { maxPatients: number; dailyPaymentLinks: number; dailyMeetings: number };
+  professional: { monthlyCents: number; annualCents: number; maxProfessionals: number; maxReceptionists: number };
+  clinic: { monthlyCents: number; annualCents: number; maxProfessionals: number };
+}

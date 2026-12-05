@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MailCheck } from 'lucide-react';
+import { Gift, MailCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
 import { api, ApiError } from '@/lib/api';
+import { usePublicPricing } from '@/lib/queries';
 import { passwordSchema } from '@/lib/validation';
 import type { Me } from '@/types';
 import { AuthShell } from './AuthShell';
@@ -27,6 +28,7 @@ type FormData = z.infer<typeof schema>;
 export function RegisterPage() {
   const { setUser } = useAuth();
   const navigate = useNavigate();
+  const trialDays = usePublicPricing().data?.trialDays ?? 0;
   /** E-mail para onde foi o link de confirmação (com o envio de e-mail ligado no servidor). */
   const [sentTo, setSentTo] = useState<string | null>(null);
   const {
@@ -54,27 +56,37 @@ export function RegisterPage() {
   if (sentTo) return <CheckEmail email={sentTo} />;
 
   return (
-    <AuthShell title="Cadastre sua clínica" subtitle="Você será o administrador e poderá convidar sua equipe.">
+    <AuthShell variant="register" title="Crie a conta da clínica" subtitle="Você será o administrador e poderá convidar a equipe depois.">
+      {trialDays > 0 && (
+        <div className="mb-5 flex items-start gap-2.5 rounded-xl bg-[#fbf3e4] px-3.5 py-3 text-[13px] text-[#7a5317]">
+          <Gift className="mt-px size-[18px] shrink-0" />
+          <span>
+            Você ganha <b>{trialDays === 1 ? '1 dia' : `${trialDays} dias`} do plano Profissional</b> para experimentar tudo. Depois, escolhe se quer assinar.
+          </span>
+        </div>
+      )}
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <Input label="Nome da clínica" autoFocus error={errors.clinicName?.message} {...register('clinicName')} />
         <Input label="Seu nome" autoComplete="name" error={errors.name?.message} {...register('name')} />
         <Input label="E-mail" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />
-        <Input
-          label="Senha"
-          type="password"
-          autoComplete="new-password"
-          hint="Mínimo de 10 caracteres, com letras e números"
-          error={errors.password?.message}
-          {...register('password')}
-        />
-        <Input label="Confirme a senha" type="password" autoComplete="new-password" error={errors.confirm?.message} {...register('confirm')} />
-        <Button type="submit" className="w-full" loading={isSubmitting}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            label="Senha"
+            type="password"
+            autoComplete="new-password"
+            hint="Mínimo de 10 caracteres, com letras e números"
+            error={errors.password?.message}
+            {...register('password')}
+          />
+          <Input label="Confirme a senha" type="password" autoComplete="new-password" error={errors.confirm?.message} {...register('confirm')} />
+        </div>
+        <Button type="submit" className="h-12 w-full" loading={isSubmitting}>
           Criar conta
         </Button>
       </form>
-      <p className="mt-6 text-center text-sm text-slate-500">
+      <p className="mt-6 text-center text-sm text-slate-600">
         Já tem conta?{' '}
-        <Link to="/login" className="font-medium text-brand-700 hover:underline">
+        <Link to="/login" className="font-bold text-brand-700 hover:underline">
           Entrar
         </Link>
       </p>

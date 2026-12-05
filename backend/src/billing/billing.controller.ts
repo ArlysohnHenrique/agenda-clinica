@@ -31,6 +31,14 @@ export class BillingController {
 export class PublicBillingController {
   constructor(private readonly billing: BillingService) {}
 
+  /** Planos e preços mostrados na página de apresentação. */
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get('pricing')
+  pricing() {
+    return this.billing.publicPricing();
+  }
+
   @Public()
   @SkipCsrf()
   @Throttle({ default: { limit: 120, ttl: 60_000 } })

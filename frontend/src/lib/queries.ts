@@ -20,6 +20,7 @@ import type {
   FormRequest,
   ScheduleBlock,
   WaitlistEntry,
+  PublicPricing,
 } from '@/types';
 
 /**
@@ -203,4 +204,9 @@ export function useDashboardActivity() {
 
 export function useDashboardFinance(enabled: boolean) {
   return useQuery({ queryKey: ['dashboard', 'finance'], queryFn: () => api.get<DashboardFinance>('/dashboard/finance'), enabled, ...LIVE });
+}
+
+/** Planos, preços e dias de teste mostrados na página de apresentação e no cadastro (sem login). */
+export function usePublicPricing() {
+  return useQuery({ queryKey: ['public-pricing'], queryFn: () => api.get<PublicPricing>('/public/billing/pricing'), staleTime: 5 * 60_000 });
 }

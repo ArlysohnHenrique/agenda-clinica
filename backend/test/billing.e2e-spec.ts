@@ -112,6 +112,16 @@ describe('assinatura e preços (e2e, Mercado Pago simulado)', () => {
     // 24,90 com 1% e 5% repassados: o valor sobe para a plataforma receber 24,90.
     expect(proMonthly).toEqual({ plan: 'PROFESSIONAL', cycle: 'MONTHLY', baseCents: 2490, pixCents: 2516, cardCents: 2622 });
 
+    // A página de apresentação (sem login) mostra os preços novos e as taxas repassadas.
+    const pub = await request(app.getHttpServer()).get('/api/public/billing/pricing').expect(200);
+    expect(pub.body).toEqual({
+      trialDays: 7,
+      fees: { pixFeeBps: 100, cardFeeBps: 500 },
+      free: { maxPatients: 8, dailyPaymentLinks: 4, dailyMeetings: 4 },
+      professional: { monthlyCents: 2490, annualCents: 20000, maxProfessionals: 1, maxReceptionists: 1 },
+      clinic: { monthlyCents: 8990, annualCents: 99990, maxProfessionals: 10 },
+    });
+
     const audit = await owner.get('/api/platform/audit').expect(200);
     expect(audit.body.find((e: { action: string }) => e.action === 'CHANGE_PRICING').detail).toContain('Profissional mensal: 19.90 -> 24.90');
   });

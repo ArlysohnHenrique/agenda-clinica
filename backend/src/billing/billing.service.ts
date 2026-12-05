@@ -30,6 +30,15 @@ export interface PriceOption {
   cardCents: number;
 }
 
+export interface PublicPricing {
+  trialDays: number;
+  /** Taxas somadas ao valor quando a plataforma repassa a taxa do Mercado Pago; null = sem repasse. */
+  fees: { pixFeeBps: number; cardFeeBps: number } | null;
+  free: { maxPatients: number; dailyPaymentLinks: number; dailyMeetings: number };
+  professional: { monthlyCents: number; annualCents: number; maxProfessionals: number; maxReceptionists: number };
+  clinic: { monthlyCents: number; annualCents: number; maxProfessionals: number };
+}
+
 /**
  * Assinatura do sistema: a clínica paga pelo Mercado Pago da plataforma (PLATFORM_MP_ACCESS_TOKEN)
  * e o plano é ativado ou estendido sozinho quando o pagamento é aprovado.
@@ -52,6 +61,18 @@ export class BillingService {
 
   async pricing(): Promise<PlatformPricing> {
     return this.prisma.platformPricing.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
+  }
+
+  /** Preços, limites e dias de teste para a página de apresentação (público: nada da clínica nem da plataforma além disso). */
+  async publicPricing(): Promise<PublicPricing> {
+    const p = await this.pricing();
+    return {
+      trialDays: p.trialDays,
+      fees: p.passFees ? { pixFeeBps: p.pixFeeBps, cardFeeBps: p.cardFeeBps } : null,
+      free: { maxPatients: p.freeMaxPatients, dailyPaymentLinks: p.freeDailyPaymentLinks, dailyMeetings: p.freeDailyMeetings },
+      professional: { monthlyCents: p.proMonthlyCents, annualCents: p.proAnnualCents, maxProfessionals: p.proMaxProfessionals, maxReceptionists: p.proMaxReceptionists },
+      clinic: { monthlyCents: p.clinicMonthlyCents, annualCents: p.clinicAnnualCents, maxProfessionals: p.clinicMaxProfessionals },
+    };
   }
 
   options(pricing: PlatformPricing): PriceOption[] {

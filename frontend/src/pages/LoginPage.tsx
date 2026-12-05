@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { ArrowRight, PlayCircle } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -27,6 +28,7 @@ export function LoginPage() {
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -50,19 +52,34 @@ export function LoginPage() {
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <Input label="E-mail" type="email" autoComplete="email" autoFocus error={errors.email?.message} {...register('email')} />
         <Input label="Senha" type="password" autoComplete="current-password" error={errors.password?.message} {...register('password')} />
-        <Button type="submit" className="w-full" loading={isSubmitting}>
+        <Button type="submit" className="h-12 w-full" loading={isSubmitting}>
           Entrar
         </Button>
       </form>
-      <p className="mt-6 text-center text-sm text-slate-500">
+      <div className="my-5 flex items-center gap-3 text-[13px] text-slate-400 before:h-px before:flex-1 before:bg-slate-200 after:h-px after:flex-1 after:bg-slate-200">ou</div>
+      <button
+        type="button"
+        disabled={isSubmitting}
+        onClick={() => {
+          // Entra direto na clínica de demonstração (conta pública, dados fictícios).
+          reset(DEMO_LOGIN);
+          void handleSubmit(onSubmit)();
+        }}
+        className="flex w-full items-center gap-3 rounded-[14px] bg-brand-50 px-4 py-3.5 text-left text-sm text-brand-900 transition-transform hover:-translate-y-0.5 disabled:opacity-60"
+      >
+        <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-white text-brand-700">
+          <PlayCircle className="size-[18px]" />
+        </span>
+        <span className="flex-1">
+          <b className="block">Ver a clínica de demonstração</b>
+          <small className="text-[12.5px] text-slate-600">Agenda, pacientes e prontuário fictícios</small>
+        </span>
+        <ArrowRight className="size-[18px]" />
+      </button>
+      <p className="mt-6 text-center text-sm text-slate-600">
         Ainda não tem conta?{' '}
-        <Link to="/cadastro" className="font-medium text-brand-700 hover:underline">
+        <Link to="/cadastro" className="font-bold text-brand-700 hover:underline">
           Cadastre sua clínica
-        </Link>
-      </p>
-      <p className="mt-2 text-center text-sm text-slate-500">
-        <Link to="/conheca" className="hover:underline">
-          Conheça o sistema
         </Link>
       </p>
     </AuthShell>
