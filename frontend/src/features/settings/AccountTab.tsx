@@ -1,19 +1,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { MessageCircle } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { ME_KEY, useAuth } from '@/auth/AuthContext';
+import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
 import { Avatar, Card } from '@/components/ui/misc';
 import { AppearanceCard } from '@/features/appearance/AppearanceCard';
 import { api, ApiError } from '@/lib/api';
 import { ROLE_LABEL } from '@/lib/format';
-import { queryKeys } from '@/lib/queries';
 import { passwordSchema } from '@/lib/validation';
 
 const schema = z
@@ -26,7 +23,7 @@ const schema = z
   .refine((d) => d.newPassword !== d.currentPassword, { path: ['newPassword'], message: 'A nova senha deve ser diferente da atual' });
 type FormData = z.infer<typeof schema>;
 
-/** Aba "Minha conta": quem sou, senha, aparência e (quem atende) o WhatsApp dos avisos. */
+/** Aba "Minha conta": quem sou, senha e aparência. */
 export function AccountTab() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -101,61 +98,7 @@ export function AccountTab() {
         </Card>
       </div>
 
-      {user.role !== 'RECEPTIONIST' && <NoticePhoneCard current={user.whatsappPhone ?? null} />}
-
       <AppearanceCard />
     </div>
-  );
-}
-
-/** WhatsApp em que o profissional recebe o aviso de cada agendamento feito pelo site. */
-function NoticePhoneCard({ current }: { current: string | null }) {
-  const queryClient = useQueryClient();
-  const [phone, setPhone] = useState(current ?? '');
-  useEffect(() => setPhone(current ?? ''), [current]);
-  const invalid = phone.trim() !== '' && !/^\d{10,13}$/.test(phone.replace(/\D/g, ''));
-  const dirty = phone.trim() !== (current ?? '');
-
-  const save = useMutation({
-    mutationFn: () => api.patch('/users/me/notice-phone', { whatsappPhone: phone.trim() || null }),
-    onSuccess: () => {
-      toast.success('WhatsApp dos avisos salvo');
-      void queryClient.invalidateQueries({ queryKey: ME_KEY });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.bookingOptions });
-    },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível salvar'),
-  });
-
-  return (
-    <Card className="p-6">
-      <h2 className="flex items-center gap-2 font-semibold text-slate-900">
-        <MessageCircle className="size-4 text-brand-600" /> WhatsApp para os avisos
-      </h2>
-      <p className="mt-1 text-sm text-slate-500">
-        Recebe pelo WhatsApp do sistema o aviso de cada agendamento feito pelo site. Também aparece para o paciente como contato nas mensagens.
-      </p>
-      <form
-        className="mt-4 flex max-w-md flex-wrap items-end gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!invalid && dirty) save.mutate();
-        }}
-      >
-        <Input
-          label="Celular com DDD"
-          type="tel"
-          inputMode="tel"
-          placeholder="(11) 99999-0000"
-          maxLength={20}
-          containerClassName="min-w-56 flex-1"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          error={invalid ? 'Informe o celular com DDD' : undefined}
-        />
-        <Button type="submit" loading={save.isPending} disabled={invalid || !dirty}>
-          Salvar
-        </Button>
-      </form>
-    </Card>
   );
 }

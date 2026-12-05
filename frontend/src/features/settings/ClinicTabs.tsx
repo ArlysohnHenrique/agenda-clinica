@@ -9,6 +9,7 @@ import { Badge, Card } from '@/components/ui/misc';
 import { AvailabilityEditor } from '@/features/availability/AvailabilityEditor';
 import { BookingApprovalCard } from '@/features/booking/BookingApprovalCard';
 import { BookingOptionsEditor } from '@/features/booking/BookingOptionsEditor';
+import { NoticePhoneCard } from '@/features/booking/NoticePhoneCard';
 import { WhatsAppMessagesSettings } from '@/features/whatsapp/WhatsAppMessagesSettings';
 import { api, ApiError } from '@/lib/api';
 import { queryKeys, useClinic, useTeam } from '@/lib/queries';
@@ -75,14 +76,15 @@ export function ClinicDataTab() {
 
 /**
  * Aba "Agendamento online". Administrador: endereço da página, ligar/desligar, valores, WhatsApp dos avisos e
- * aprovação de cada profissional. Profissional: só a própria aprovação dos pedidos.
+ * aprovação de cada profissional. Profissional: a própria aprovação dos pedidos e o próprio WhatsApp dos avisos.
  */
 export function BookingTab() {
-  const { hasRole } = useAuth();
+  const { user, hasRole } = useAuth();
   if (!hasRole('ADMIN')) {
     return (
-      <div className="max-w-xl">
+      <div className="max-w-xl space-y-6">
         <BookingApprovalCard />
+        <NoticePhoneCard current={user?.whatsappPhone ?? null} />
       </div>
     );
   }

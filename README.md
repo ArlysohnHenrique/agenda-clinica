@@ -162,7 +162,7 @@ Tudo fica no menu **Configurações**, em abas: Minha conta, Documentos, Horári
 1. Em **Configurações → Horários** (o administrador escolhe o profissional), cadastre os horários semanais de cada profissional.
 2. Em **Configurações → Agendamento online**, escolha o endereço da página e clique em **Ativar**.
 3. Divulgue o link (Instagram, Google Meu Negócio, WhatsApp). Os agendamentos aparecem na agenda marcados como "Marcado pela internet".
-4. Cada profissional preenche, em **Configurações → Minha conta → WhatsApp para os avisos**, o celular em que recebe pelo WhatsApp do sistema o aviso de cada agendamento feito pelo site (o administrador também pode preencher na aba Agendamento online).
+4. Cada profissional preenche, em **Configurações → Agendamento online → WhatsApp para os avisos**, o celular em que recebe pelo WhatsApp do sistema o aviso de cada agendamento feito pelo site (o administrador preenche o de todos na mesma aba).
 
 Regras atuais: antecedência mínima de 2 horas e até 60 dias à frente (constantes em `backend/src/booking/booking.service.ts`).
 

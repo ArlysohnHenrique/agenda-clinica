@@ -63,7 +63,7 @@ function ProfessionalRow({ options, showName }: { options: BookingOptions; showN
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData<BookingOptions[]>(queryKeys.bookingOptions, (list) => list?.map((p) => (p.id === updated.id ? updated : p)));
-      // O administrador pode ter mudado o próprio WhatsApp dos avisos (aparece em Minha conta).
+      // O administrador pode ter mudado o próprio WhatsApp dos avisos (fica no usuário logado).
       void queryClient.invalidateQueries({ queryKey: ME_KEY });
       toast.success('Valores do agendamento online salvos');
     },
