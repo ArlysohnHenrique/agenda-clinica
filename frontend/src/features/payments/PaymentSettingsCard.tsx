@@ -21,7 +21,7 @@ const RESULT_MESSAGES: Record<string, { ok: boolean; text: string }> = {
   erro: { ok: false, text: 'Não foi possível conectar a conta do Mercado Pago. Tente de novo.' },
 };
 
-/** Clínica → Pagamentos online: conecta a conta do Mercado Pago e define o repasse da taxa. */
+/** Configurações → Pagamentos: conecta a conta do Mercado Pago e define o repasse da taxa. */
 export function PaymentSettingsCard() {
   const queryClient = useQueryClient();
   const { data: settings } = usePaymentSettings();

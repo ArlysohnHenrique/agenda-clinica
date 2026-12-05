@@ -33,7 +33,7 @@ export class GoogleController {
     return { url };
   }
 
-  /** Retorno do login Google: conclui a conexão e volta para "Minha conta" com o resultado. */
+  /** Retorno do login Google: conclui a conexão e volta para Configurações > Google com o resultado. */
   @Public()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Get('callback')
@@ -46,7 +46,7 @@ export class GoogleController {
   ): Promise<void> {
     const result = await this.google.handleCallback({ code, state, error, cookieState: this.stateCookie.read(req) });
     this.stateCookie.clear(res);
-    res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/configuracoes?google=${result}`);
+    res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/configuracoes?aba=google&google=${result}`);
   }
 
   @HttpCode(HttpStatus.NO_CONTENT)

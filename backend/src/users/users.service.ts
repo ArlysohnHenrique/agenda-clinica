@@ -92,6 +92,17 @@ export class UsersService {
     await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE_BOOKING_APPROVAL', entity: 'User', entityId: actor.id });
   }
 
+  async updateNoticePhone(actor: AuthUser, whatsappPhone: string | null): Promise<void> {
+    const current = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { whatsappPhone: true } });
+    if (current.whatsappPhone === whatsappPhone) return;
+    // Aparece para quem visita a página pública: na demo, fica como está.
+    if (await this.demo.isDemoClinic(actor.clinicId)) {
+      throw new ForbiddenException('Na conta de demonstração o WhatsApp dos avisos não pode ser alterado.');
+    }
+    await this.prisma.user.update({ where: { id: actor.id }, data: { whatsappPhone } });
+    await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'UPDATE_NOTICE_PHONE', entity: 'User', entityId: actor.id });
+  }
+
   async updateTheme(actor: AuthUser, theme: UiTheme): Promise<void> {
     await this.prisma.user.update({ where: { id: actor.id }, data: { theme } });
   }

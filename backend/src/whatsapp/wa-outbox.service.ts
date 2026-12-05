@@ -214,7 +214,7 @@ export class WaOutboxService implements OnModuleInit {
   }
 
   /**
-   * Avisa o profissional (WhatsApp cadastrado em Minha conta) que o paciente marcou ou pediu um horário pelo site.
+   * Avisa o profissional (WhatsApp dos avisos, em Configurações) que o paciente marcou ou pediu um horário pelo site.
    * Vai para o profissional, não para o paciente: não depende da autorização do paciente.
    */
   async notifyProfessional(appointmentId: string): Promise<void> {

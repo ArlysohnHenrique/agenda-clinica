@@ -34,7 +34,7 @@ function toForm(p: ProfessionalProfile): FormData {
   };
 }
 
-/** "Minha conta": dados que saem no cabeçalho, na assinatura e no rodapé dos documentos. */
+/** Configurações > Documentos: dados que saem no cabeçalho, na assinatura e no rodapé dos documentos. */
 export function ProfessionalProfileCard({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
   const { data: profile, isLoading } = useProfessionalProfile(userId);

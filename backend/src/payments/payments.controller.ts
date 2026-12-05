@@ -80,7 +80,7 @@ export class MercadoPagoOAuthController {
   ): Promise<void> {
     const result = await this.payments.handleCallback({ code, state, error, cookieState: this.stateCookie.read(req) });
     this.stateCookie.clear(res);
-    res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/clinica?mercadopago=${result}`);
+    res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/configuracoes?aba=pagamentos&mercadopago=${result}`);
   }
 }
 

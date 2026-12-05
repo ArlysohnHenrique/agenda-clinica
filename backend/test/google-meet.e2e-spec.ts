@@ -91,7 +91,7 @@ describe('sala do Google Meet por atendimento (e2e, Google simulado)', () => {
     expect(authUrl.searchParams.get('access_type')).toBe('offline');
     const state = authUrl.searchParams.get('state')!;
     const callback = await admin.get('/api/google/callback').query({ code: 'codigo-do-google', state }).expect(303);
-    expect(callback.headers.location).toMatch(/\/configuracoes\?google=conectado$/);
+    expect(callback.headers.location).toMatch(/\/configuracoes\?aba=google&google=conectado$/);
     return state;
   }
 

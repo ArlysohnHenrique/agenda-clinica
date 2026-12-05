@@ -10,10 +10,12 @@ export interface Me {
   specialty: string | null;
   color: string;
   clinic: { id: string; name: string };
-  /** Aparência escolhida em Minha conta. */
+  /** Aparência escolhida em Configurações > Minha conta. */
   theme?: 'CLASSIC' | 'SERENE';
   /** Aprova os agendamentos feitos pelo site antes de confirmar. */
   bookingNeedsApproval?: boolean;
+  /** WhatsApp em que recebe os avisos (novo agendamento pelo site). */
+  whatsappPhone?: string | null;
   /** Mostra o atalho do painel da plataforma (o acesso é conferido no servidor). */
   platformAdmin?: boolean;
 }
@@ -189,7 +191,7 @@ export interface DurationOption {
   priceCents: number;
 }
 
-/** Clínica → agendamento online: valores (30 min e 1 hora) e WhatsApp de cada profissional. */
+/** Configurações → Agendamento online: valores (30 min e 1 hora) e WhatsApp de cada profissional. */
 export interface BookingOptions {
   id: string;
   name: string;

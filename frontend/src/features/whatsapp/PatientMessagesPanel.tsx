@@ -42,7 +42,7 @@ export function PatientMessagesPanel({ patient }: { patient: Patient }) {
         </p>
       )}
       {!clinic.remindersEnabled && (
-        <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">As mensagens automáticas estão desligadas nas configurações da clínica.</p>
+        <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">As mensagens automáticas estão desligadas em Configurações &gt; WhatsApp.</p>
       )}
       {!patient.phone && <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">Cadastre o celular do paciente para ele receber as mensagens.</p>}
 

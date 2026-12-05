@@ -30,7 +30,7 @@ export function VideoCallActions({ appointment, compact = false }: { appointment
     },
     onError: (error) => {
       toast.error(error instanceof ApiError ? error.message : 'Não foi possível criar a sala');
-      // A conexão com o Google pode ter expirado: atualiza o estado mostrado em "Minha conta".
+      // A conexão com o Google pode ter expirado: atualiza o estado mostrado em Configurações > Google.
       void queryClient.invalidateQueries({ queryKey: queryKeys.googleStatus });
     },
   });

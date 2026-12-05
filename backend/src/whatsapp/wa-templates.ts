@@ -247,7 +247,7 @@ export const TEMPLATE_DEFS: Record<TemplateKey, TemplateDef> = {
   PRO_NEW_BOOKING: {
     label: 'Aviso ao profissional: agendamento pelo site',
     description:
-      'Vai para o WhatsApp do profissional (cadastrado em Minha conta) alguns minutos depois que o paciente marca ou pede um horário pelo site, já com a situação do pagamento.',
+      'Vai para o WhatsApp de avisos do profissional (Configurações > Minha conta) alguns minutos depois que o paciente marca ou pede um horário pelo site, já com a situação do pagamento.',
     placeholders: ['paciente', 'celular_paciente', 'clinica', 'profissional', 'dia', 'data', 'hora', 'situacao'],
     defaults: [
       '📅 *Novo agendamento pelo site*\n\n*{paciente}*\n{dia} às {hora}\nCelular: {celular_paciente}\n\n{situacao}\n\n_Mensagem automática · {clinica}_',

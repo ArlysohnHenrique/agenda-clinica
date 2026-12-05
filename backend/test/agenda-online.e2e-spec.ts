@@ -106,6 +106,17 @@ describe('agenda online completa (e2e)', () => {
     await app?.close();
   });
 
+  it('WhatsApp dos avisos: o profissional preenche o seu; a recepção não tem', async () => {
+    await pro.patch('/api/users/me/notice-phone').set(H).send({ whatsappPhone: '(11) 97777-6666' }).expect(204);
+    expect((await pro.get('/api/auth/me').expect(200)).body.whatsappPhone).toBe('(11) 97777-6666');
+    // O administrador vê o mesmo número nas opções do agendamento online.
+    const options = (await admin.get('/api/clinic/booking-options').expect(200)).body as { id: string; whatsappPhone: string | null }[];
+    expect(options.find((o) => o.id === proId)?.whatsappPhone).toBe('(11) 97777-6666');
+    await pro.patch('/api/users/me/notice-phone').set(H).send({ whatsappPhone: 'abc' }).expect(400);
+    await pro.patch('/api/users/me/notice-phone').set(H).send({ whatsappPhone: '' }).expect(204);
+    expect((await pro.get('/api/auth/me').expect(200)).body.whatsappPhone).toBeNull();
+  });
+
   it('aprovação: pedido do site fica reservado como "Aguardando aprovação"; o profissional aprova ou recusa', async () => {
     await pro.patch('/api/users/me/booking-approval').set(H).send({ enabled: true }).expect(204);
     expect((await pro.get('/api/auth/me').expect(200)).body.bookingNeedsApproval).toBe(true);

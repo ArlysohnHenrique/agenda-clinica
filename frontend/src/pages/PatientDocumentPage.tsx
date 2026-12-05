@@ -214,8 +214,8 @@ export function PatientDocumentPage() {
           <p className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
             <AlertTriangle className="size-4 shrink-0" />
             Seu registro no conselho ainda não foi preenchido.{" "}
-            <Link to="/configuracoes" className="font-medium underline">
-              Completar em Minha conta
+            <Link to="/configuracoes?aba=documentos" className="font-medium underline">
+              Completar em Configurações
             </Link>
           </p>
         )}

@@ -6,7 +6,16 @@ import { AuthCookies } from '../auth/auth-cookies';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Roles } from '../common/decorators';
 import { ImageKind, ProfessionalProfile, ProfessionalProfileService } from './professional-profile.service';
-import { ChangePasswordDto, CreateUserDto, UpdateBookingApprovalDto, UpdateProfessionalProfileDto, UpdateThemeDto, UpdateUserDto, UploadImageDto } from './users.dto';
+import {
+  ChangePasswordDto,
+  CreateUserDto,
+  UpdateBookingApprovalDto,
+  UpdateNoticePhoneDto,
+  UpdateProfessionalProfileDto,
+  UpdateThemeDto,
+  UpdateUserDto,
+  UploadImageDto,
+} from './users.dto';
 import { UsersService, UserView } from './users.service';
 
 const IMAGE_KINDS = { logo: 'logo', assinatura: 'assinatura' } as const;
@@ -66,6 +75,14 @@ export class UsersController {
   @Patch('me/booking-approval')
   async updateBookingApproval(@CurrentUser() user: AuthUser, @Body() dto: UpdateBookingApprovalDto): Promise<void> {
     await this.users.updateBookingApproval(user, dto.enabled);
+  }
+
+  /** WhatsApp dos avisos: cada profissional preenche o seu (o administrador também edita o de todos, no agendamento online). */
+  @Roles(Role.ADMIN, Role.PROFESSIONAL)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Patch('me/notice-phone')
+  async updateNoticePhone(@CurrentUser() user: AuthUser, @Body() dto: UpdateNoticePhoneDto): Promise<void> {
+    await this.users.updateNoticePhone(user, dto.whatsappPhone ?? null);
   }
 
   /** Dados profissionais dos documentos. Quem atende (admin e profissional) edita o próprio. */

@@ -217,7 +217,7 @@ async function readJson(res: Response): Promise<Record<string, unknown>> {
   const error = typeof data.error === 'string' ? data.error : (data.error as { status?: string } | undefined)?.status;
   const needsReconnect = error === 'invalid_grant' || res.status === 401;
   const message = needsReconnect
-    ? 'A conexão com o Google expirou ou foi removida. Conecte a conta Google de novo em Minha conta.'
+    ? 'A conexão com o Google expirou ou foi removida. Conecte a conta Google de novo em Configurações > Google.'
     : res.status === 403
       ? 'O Google recusou a operação (permissão ou limite de uso). Tente de novo em instantes.'
       : 'Não foi possível falar com o Google agora. Tente de novo em instantes.';

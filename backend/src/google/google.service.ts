@@ -108,7 +108,7 @@ export class GoogleService {
   /**
    * Retorno do login Google. Chega como navegação vinda do Google, então os cookies SameSite=Strict
    * não vêm junto: quem identifica o usuário é o "state" (aleatório, de uso único e com validade de 10 minutos).
-   * Devolve o resultado para a tela "Minha conta" mostrar.
+   * Devolve o resultado para a tela Configurações > Google mostrar.
    */
   async handleCallback(query: { code?: string; state?: string; error?: string; cookieState?: string }): Promise<'conectado' | 'cancelado' | 'erro' | 'sem-permissao'> {
     const oauth = this.oauthConfig;
@@ -192,7 +192,7 @@ export class GoogleService {
     if (!professional.googleRefreshTokenEnc) {
       throw new BadRequestException(
         professional.id === actor.id
-          ? 'Conecte sua conta Google em Minha conta para criar a sala do Meet'
+          ? 'Conecte sua conta Google em Configurações > Google para criar a sala do Meet'
           : `${professional.name} ainda não conectou a conta Google ao sistema`,
       );
     }

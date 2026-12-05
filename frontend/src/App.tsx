@@ -1,9 +1,8 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth, RequireGuest, RequireRole } from './auth/guards';
 import { AppLayout } from './components/layout/AppLayout';
 import { AgendaPage } from './pages/AgendaPage';
-import { ClinicSettingsPage } from './pages/ClinicSettingsPage';
 import { ConfirmEmailPage } from './pages/ConfirmEmailPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FinancePage } from './pages/FinancePage';
@@ -64,12 +63,12 @@ function PrivateApp() {
             <Route path="pacientes" element={<PatientsPage />} />
             <Route path="pacientes/:id" element={<PatientDetailPage />} />
             <Route path="configuracoes" element={<SettingsPage />} />
+            <Route path="clinica" element={<OldClinicRedirect />} />
             <Route element={<RequireRole roles={['ADMIN', 'RECEPTIONIST']} />}>
               <Route path="financeiro" element={<FinancePage />} />
             </Route>
             <Route element={<RequireRole roles={['ADMIN']} />}>
               <Route path="equipe" element={<TeamPage />} />
-              <Route path="clinica" element={<ClinicSettingsPage />} />
               <Route path="assinatura" element={<SubscriptionPage />} />
             </Route>
           </Route>
@@ -79,4 +78,11 @@ function PrivateApp() {
       </Routes>
     </AuthProvider>
   );
+}
+
+/** A antiga página "Configurações da clínica" virou abas em Configurações (links salvos continuam funcionando). */
+function OldClinicRedirect() {
+  const [params] = useSearchParams();
+  const mp = params.get('mercadopago');
+  return <Navigate to={mp ? `/configuracoes?aba=pagamentos&mercadopago=${encodeURIComponent(mp)}` : '/configuracoes?aba=clinica'} replace />;
 }

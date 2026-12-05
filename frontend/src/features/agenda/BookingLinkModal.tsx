@@ -116,11 +116,11 @@ export function BookingLinkModal({ open, onClose }: { open: boolean; onClose: ()
         <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
           O agendamento online está desligado.{' '}
           {hasRole('ADMIN') ? (
-            <Link to="/clinica" onClick={onClose} className="font-medium underline">
-              Ligue na página Clínica
+            <Link to="/configuracoes?aba=agendamento" onClick={onClose} className="font-medium underline">
+              Ligue em Configurações &gt; Agendamento online
             </Link>
           ) : (
-            'Peça ao administrador para ligar na página Clínica'
+            'Peça ao administrador para ligar em Configurações > Agendamento online'
           )}{' '}
           para ter o link.
         </div>

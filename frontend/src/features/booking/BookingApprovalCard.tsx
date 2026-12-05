@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
 import { queryKeys } from '@/lib/queries';
 
-/** Minha conta: o profissional escolhe se aprova os agendamentos feitos pelo site antes de confirmar. */
+/** Configurações > Agendamento online: o profissional escolhe se aprova os agendamentos feitos pelo site antes de confirmar. */
 export function BookingApprovalCard() {
   const { user } = useAuth();
   const queryClient = useQueryClient();

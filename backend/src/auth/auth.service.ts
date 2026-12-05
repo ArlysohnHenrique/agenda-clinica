@@ -50,6 +50,7 @@ const publicUserSelect = {
   color: true,
   theme: true,
   bookingNeedsApproval: true,
+  whatsappPhone: true,
   clinic: { select: { id: true, name: true } },
 } satisfies Prisma.UserSelect;
 

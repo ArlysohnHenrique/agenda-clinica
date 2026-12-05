@@ -30,7 +30,7 @@ export class BookingLinkService {
       where: { id: actor.clinicId },
       select: { slug: true, onlineBookingEnabled: true, plan: true, planExpiresAt: true },
     });
-    if (!clinic.onlineBookingEnabled || !clinic.slug) throw new BadRequestException('Ligue o agendamento online (página Clínica) para ter o link.');
+    if (!clinic.onlineBookingEnabled || !clinic.slug) throw new BadRequestException('Ligue o agendamento online (Configurações > Agendamento online) para ter o link.');
     if (clinic.plan === 'FREE' || (clinic.planExpiresAt && clinic.planExpiresAt <= now)) {
       throw new BadRequestException('O envio pelo WhatsApp do sistema é dos planos pagos. Copie o link e mande por onde preferir.');
     }

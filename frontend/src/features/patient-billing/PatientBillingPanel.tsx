@@ -103,11 +103,11 @@ function BillingContent({ patientId, billing }: { patientId: string; billing: Pa
         <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
           Para mandar cobranças por link (PIX ou cartão), conecte o Mercado Pago em{' '}
           {hasRole('ADMIN') ? (
-            <Link to="/clinica" className="font-medium underline">
-              Clínica → Pagamentos
+            <Link to="/configuracoes?aba=pagamentos" className="font-medium underline">
+              Configurações → Pagamentos
             </Link>
           ) : (
-            'Clínica → Pagamentos (administrador)'
+            'Configurações → Pagamentos (administrador)'
           )}
           . Sem isso, os pacotes funcionam e o pagamento é registrado à mão.
         </p>

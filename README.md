@@ -155,11 +155,14 @@ Se o projeto estiver no GitHub, o arquivo `.github/workflows/ci.yml` roda tudo i
 
 ## Configurações opcionais
 
+Tudo fica no menu **Configurações**, em abas: Minha conta, Documentos, Horários, Agendamento online, WhatsApp, Google, Pagamentos e Clínica. Cada perfil vê só as suas (a recepção vê só Minha conta).
+
 ### Agendamento online
 
-1. Em **Minha conta** (ou em **Clínica → Horários de atendimento**, pelo administrador), cadastre os horários semanais de cada profissional.
-2. Em **Clínica → Agendamento online**, escolha o endereço da página e clique em **Ativar**.
+1. Em **Configurações → Horários** (o administrador escolhe o profissional), cadastre os horários semanais de cada profissional.
+2. Em **Configurações → Agendamento online**, escolha o endereço da página e clique em **Ativar**.
 3. Divulgue o link (Instagram, Google Meu Negócio, WhatsApp). Os agendamentos aparecem na agenda marcados como "Marcado pela internet".
+4. Cada profissional preenche, em **Configurações → Minha conta → WhatsApp para os avisos**, o celular em que recebe pelo WhatsApp do sistema o aviso de cada agendamento feito pelo site (o administrador também pode preencher na aba Agendamento online).
 
 Regras atuais: antecedência mínima de 2 horas e até 60 dias à frente (constantes em `backend/src/booking/booking.service.ts`).
 
@@ -173,7 +176,7 @@ A API conecta um número de WhatsApp comum, como o WhatsApp Web (biblioteca Bail
 
 1. Separe um **chip só para o sistema** e use o número normalmente por alguns dias antes de ligar os envios.
 2. No **Painel da plataforma → WhatsApp**, clique em **Conectar WhatsApp** e leia o QR Code no celular (*Aparelhos conectados → Conectar um aparelho*).
-3. Cada clínica liga em **Configurações da clínica → Lembretes por WhatsApp** e escolhe quais mensagens saem. Na ficha do paciente, aba **Mensagens**, dá para abrir exceções (a escolha do paciente vale mais que a da clínica).
+3. Cada clínica liga em **Configurações → WhatsApp** e escolhe quais mensagens saem. Na ficha do paciente, aba **Mensagens**, dá para abrir exceções (a escolha do paciente vale mais que a da clínica).
 
 Como funciona:
 - **Confirmação do agendamento** logo depois de marcar (equipe ou site); numa repetição, uma mensagem só.
@@ -194,17 +197,17 @@ Envia um lembrete só, por modelo aprovado:
 1. Crie o app e o número no painel da Meta for Developers e gere um token de acesso permanente.
 2. Crie um **modelo de mensagem** e aguarde a aprovação. O corpo deve ter 4 variáveis, nesta ordem: `{{1}}` primeiro nome, `{{2}}` data, `{{3}}` hora e `{{4}}` nome da clínica. Exemplo: *"Olá, {{1}}! Lembramos do seu atendimento em {{2}} às {{3}} na {{4}}."*
 3. No `.env` do backend, preencha `WHATSAPP_PROVIDER=meta`, `WHATSAPP_API_VERSION`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_TEMPLATE_NAME`.
-4. Em **Clínica → Lembretes por WhatsApp**, ative o envio.
+4. Em **Configurações → WhatsApp**, ative o envio.
 
 O sistema verifica a cada 10 minutos e manda o lembrete `REMINDER_HOURS_BEFORE` horas antes (padrão: 24), **só para pacientes que autorizaram** receber mensagens.
 
 ### Google Agenda
 
-Cada profissional, em **Minha conta → Google Agenda**, gera um link e o adiciona no Google Agenda em *Outras agendas → Do URL*. A sincronização é de mão única (do sistema para o Google), e o Google atualiza assinaturas periodicamente, então mudanças podem levar algumas horas para aparecer. Em produção, defina `PUBLIC_API_URL` com o endereço público da API.
+Cada profissional, em **Configurações → Google**, gera um link e o adiciona no Google Agenda em *Outras agendas → Do URL*. A sincronização é de mão única (do sistema para o Google), e o Google atualiza assinaturas periodicamente, então mudanças podem levar algumas horas para aparecer. Em produção, defina `PUBLIC_API_URL` com o endereço público da API.
 
 ### Documentos psicológicos (Resolução CFP nº 06/2019) e prontuário
 
-Em **Minha conta → Dados profissionais**, cada profissional preenche nome nos documentos, conselho (CRP), número, UF, telefone, endereço, cidade, logo e assinatura digitalizada (PNG/JPG/WebP, reduzidos no navegador e guardados no banco). Na ficha do paciente, **Documentos** abre a declaração, o atestado psicológico, o relatório psicológico, o laudo psicológico ou o parecer psicológico, com os itens que a Resolução CFP nº 06/2019 pede em cada um, já com cabeçalho, data por extenso, assinatura e rodapé, pronto para imprimir ou salvar em PDF. Ao imprimir, uma cópia vai para o prontuário (opcional).
+Em **Configurações → Documentos**, cada profissional preenche nome nos documentos, conselho (CRP), número, UF, telefone, endereço, cidade, logo e assinatura digitalizada (PNG/JPG/WebP, reduzidos no navegador e guardados no banco). Na ficha do paciente, **Documentos** abre a declaração, o atestado psicológico, o relatório psicológico, o laudo psicológico ou o parecer psicológico, com os itens que a Resolução CFP nº 06/2019 pede em cada um, já com cabeçalho, data por extenso, assinatura e rodapé, pronto para imprimir ou salvar em PDF. Ao imprimir, uma cópia vai para o prontuário (opcional).
 
 No **prontuário**, cada registro tem um tipo, seguindo o registro documental da Resolução CFP nº 01/2009: anamnese (com roteiro pronto), evolução da sessão, encaminhamento/encerramento, documento emitido ou outro registro. Os registros são criptografados, só quem escreveu lê, e não podem ser alterados nem apagados. O recibo também usa o cabeçalho e a assinatura do profissional do lançamento.
 
@@ -218,7 +221,7 @@ Atendimentos marcados como **videochamada** ganham uma sala do Meet exclusiva, c
 2. Configure a **tela de consentimento OAuth** (tipo Externo). Enquanto estiver em modo *Teste*, só os e-mails cadastrados como usuários de teste podem conectar (até 100), e a conexão expira a cada 7 dias.
 3. Crie um **ID do cliente OAuth** do tipo *Aplicativo da Web* com o URI de redirecionamento `<PUBLIC_API_URL>/google/callback` (ex.: `http://localhost:3000/api/google/callback`).
 4. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no `.env` (ou nas variáveis do Railway).
-5. Cada profissional conecta a própria conta em **Minha conta → Videochamada pelo Google Meet**.
+5. Cada profissional conecta a própria conta em **Configurações → Google → Videochamada pelo Google Meet**.
 
 O sistema não convida o paciente pelo Google: o evento leva só as iniciais, e o paciente pede para entrar na sala. Remarcar atualiza o horário do evento; cancelar, desmarcar a videochamada ou trocar o profissional apaga a sala.
 
@@ -229,7 +232,7 @@ O sistema não convida o paciente pelo Google: o evento leva só as iniciais, e 
 1. No [painel de desenvolvedor do Mercado Pago](https://www.mercadopago.com.br/developers/panel/app), crie uma aplicação do sistema (Pagamentos online, Checkout Pro) e cadastre a URL de redirecionamento `<PUBLIC_API_URL>/mercadopago/callback`.
 2. Preencha `MERCADOPAGO_CLIENT_ID` e `MERCADOPAGO_CLIENT_SECRET` no `.env` (ou nas variáveis do Railway), com o *Client ID* e o *Client Secret* dessa aplicação.
 
-Depois disso, o administrador de cada clínica clica em **Clínica → Pagamentos online → Conectar com Mercado Pago**, entra na conta da clínica e autoriza. As credenciais ficam criptografadas, e uma rotina diária as renova antes de vencerem (o Mercado Pago dá 180 dias por vez).
+Depois disso, o administrador de cada clínica clica em **Configurações → Pagamentos → Conectar com Mercado Pago**, entra na conta da clínica e autoriza. As credenciais ficam criptografadas, e uma rotina diária as renova antes de vencerem (o Mercado Pago dá 180 dias por vez).
 
 **Colando o Access Token (alternativa, em "Avançado").** A clínica cria a própria aplicação no painel do Mercado Pago e cola o **Access Token** na mesma tela. Com a credencial de teste (`TEST-...`) dá para experimentar sem dinheiro de verdade. Opcional: em *Webhooks*, copie a **assinatura secreta** e cole junto, para o sistema conferir a assinatura de cada aviso.
 
@@ -258,7 +261,7 @@ Na ficha do paciente, aba **Formulários** (profissional e administrador):
 
 ### Agenda online completa: aprovação, bloqueios, lista de espera e link do paciente
 
-- **Aprovar os pedidos do site**: cada profissional liga em *Configurações > Minha conta* (o administrador também pode ligar em *Clínica > Agendamento online*). O pedido fica como **Aguardando aprovação** e reserva o horário; aparece no início e na agenda (borda roxa tracejada) com os botões **Aprovar** e **Recusar**. O paciente recebe a resposta pelo WhatsApp do sistema. Sem resposta até 2 horas antes, o pedido é cancelado sozinho e o paciente é avisado. O pagamento só é pedido depois da aprovação.
+- **Aprovar os pedidos do site**: cada profissional liga em *Configurações > Agendamento online* (o administrador liga para cada profissional na mesma aba). O pedido fica como **Aguardando aprovação** e reserva o horário; aparece no início e na agenda (borda roxa tracejada) com os botões **Aprovar** e **Recusar**. O paciente recebe a resposta pelo WhatsApp do sistema. Sem resposta até 2 horas antes, o pedido é cancelado sozinho e o paciente é avisado. O pagamento só é pedido depois da aprovação.
 - **Bloqueios** (botão na agenda): férias, feriados, cursos. Valem para um profissional ou para a clínica toda. Tiram os horários do site e impedem sessões novas no período; as sessões já marcadas continuam e são listadas para a equipe remarcar.
 - **Lista de espera** (botão na agenda): quando uma sessão do profissional é cancelada com mais de 2 horas de antecedência, todos da lista dele recebem o horário pelo WhatsApp (no máximo 3 avisos por dia por paciente). Quem marcar primeiro pelo link fica com o horário e sai da lista.
 - **Link do paciente** (botão na ficha): página `/paciente/<link>`, sem senha, mandada pelo WhatsApp ou copiada. O paciente vê as próximas sessões, entra na sala do Meet, paga, remarca ou cancela até 24 horas antes, responde formulários e pega horários da lista de espera. **Gerar novo link** desativa o anterior. O link também vai na confirmação da aprovação e nos avisos da lista de espera.

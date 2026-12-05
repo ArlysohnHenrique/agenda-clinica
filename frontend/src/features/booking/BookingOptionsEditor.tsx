@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { ME_KEY } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input } from '@/components/ui/Field';
 import { api, ApiError } from '@/lib/api';
@@ -8,7 +9,7 @@ import { centsToInput, parseMoney } from '@/lib/format';
 import { queryKeys } from '@/lib/queries';
 import type { BookingOptions } from '@/types';
 
-/** Clínica → Agendamento online: valor de 30 min, de 1 hora e WhatsApp de cada profissional. */
+/** Configurações → Agendamento online: valor de 30 min, de 1 hora e WhatsApp de cada profissional. */
 export function BookingOptionsEditor() {
   const { data: professionals } = useQuery({ queryKey: queryKeys.bookingOptions, queryFn: () => api.get<BookingOptions[]>('/clinic/booking-options') });
   if (!professionals?.length) return null;
@@ -62,6 +63,8 @@ function ProfessionalRow({ options, showName }: { options: BookingOptions; showN
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData<BookingOptions[]>(queryKeys.bookingOptions, (list) => list?.map((p) => (p.id === updated.id ? updated : p)));
+      // O administrador pode ter mudado o próprio WhatsApp dos avisos (aparece em Minha conta).
+      void queryClient.invalidateQueries({ queryKey: ME_KEY });
       toast.success('Valores do agendamento online salvos');
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível salvar'),

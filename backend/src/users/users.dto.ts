@@ -173,6 +173,14 @@ export class UpdateBookingApprovalDto {
   enabled!: boolean;
 }
 
+/** WhatsApp em que o profissional recebe os avisos (novo agendamento pelo site). Vazio: não recebe. */
+export class UpdateNoticePhoneDto {
+  @OptionalText()
+  @IsOptional()
+  @Matches(/^[0-9()+ -]{8,20}$/, { message: 'WhatsApp inválido' })
+  whatsappPhone!: string | null;
+}
+
 export class UpdateThemeDto {
   @IsEnum(UiTheme, { message: 'Tema inválido' })
   theme!: UiTheme;
