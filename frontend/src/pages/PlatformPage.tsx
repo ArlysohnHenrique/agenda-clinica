@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { ArrowLeft, Lock, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { BackupsTab } from '@/features/platform/BackupsTab';
 import { ClinicsTab } from '@/features/platform/ClinicsTab';
@@ -29,7 +30,18 @@ type TabId = (typeof TABS)[number]['id'];
 /** Painel da plataforma: só para quem administra o sistema (lista no Railway + 2FA). */
 export function PlatformPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<TabId>('overview');
+  const [params, setParams] = useSearchParams();
+  // Volta do login do Google (conexão do Drive dos backups): abre a aba de backups e mostra o resultado.
+  const [tab, setTab] = useState<TabId>(params.get('drive') ? 'backups' : 'overview');
+  useEffect(() => {
+    const drive = params.get('drive');
+    if (!drive) return;
+    if (drive === 'conectado') toast.success('Google Drive conectado. Os backups diários saem toda madrugada, às 4h.');
+    else if (drive === 'cancelado') toast.info('Conexão com o Google Drive cancelada.');
+    else if (drive === 'sem-permissao') toast.error('O Google não deu permissão para criar arquivos no Drive. Conecte de novo e marque a permissão.');
+    else toast.error('Não foi possível conectar o Google Drive. Tente de novo.');
+    setParams({}, { replace: true });
+  }, [params, setParams]);
   const { data: status, error, isLoading } = useQuery({
     queryKey: platformKeys.status,
     queryFn: () => api.get<PlatformStatus>('/platform/status'),

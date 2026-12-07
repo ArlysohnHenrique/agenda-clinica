@@ -766,3 +766,24 @@ model WaitlistOffer {
 
   @@index([professionalId, startsAt])
 }
+
+// Backup diário automático no Google Drive (uma única linha, id = 1). Token e senha ficam cifrados.
+model CloudBackup {
+  id                  Int       @id @default(1)
+  refreshTokenEnc     String?
+  googleEmail         String?   @db.VarChar(254)
+  folderId            String?   @db.VarChar(200)
+  passwordEnc         String?
+  connectedAt         DateTime?
+  connectedByEmail    String?   @db.VarChar(254)
+  oauthStateHash      String?   @db.VarChar(64)
+  oauthStateExpiresAt DateTime?
+  pendingPasswordEnc  String?
+  runningSince        DateTime?
+  lastRunAt           DateTime?
+  lastSuccessAt       DateTime?
+  lastError           String?   @db.VarChar(500)
+  lastFileName        String?   @db.VarChar(200)
+  lastBytes           Int?
+  updatedAt           DateTime  @updatedAt
+}

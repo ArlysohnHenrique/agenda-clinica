@@ -95,3 +95,18 @@ export function platformSecurityAlertMessage(to: string, what: string, who: stri
     ]),
   };
 }
+
+/** O backup diário automático não foi enviado ao Google Drive. */
+export function backupFailedMessage(to: string, reason: string, when: Date): EmailMessage {
+  const date = when.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+  return {
+    to,
+    subject: 'O backup diário do SensPsi falhou',
+    text: `O backup automático de ${date} não foi enviado ao Google Drive.\n\nMotivo: ${reason}\n\nAbra o painel da plataforma → Backups e chave para conferir e tentar de novo.`,
+    html: layout('O backup diário falhou', [
+      `O backup automático de ${escapeHtml(date)} não foi enviado ao Google Drive.`,
+      `Motivo: ${escapeHtml(reason)}`,
+      'Abra o painel da plataforma → Backups e chave para conferir e tentar de novo.',
+    ]),
+  };
+}

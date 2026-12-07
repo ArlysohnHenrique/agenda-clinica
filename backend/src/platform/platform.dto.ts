@@ -16,6 +16,9 @@ export class BackupDownloadDto extends TotpCodeDto {
   password!: string;
 }
 
+/** Senha dos backups automáticos (conectar o Drive ou trocar a senha). */
+export class DrivePasswordDto extends BackupDownloadDto {}
+
 export class UpdatePlanDto {
   @IsEnum(Plan)
   plan!: Plan;

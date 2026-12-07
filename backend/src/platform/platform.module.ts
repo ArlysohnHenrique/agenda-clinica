@@ -4,11 +4,11 @@ import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { PlatformController } from './platform.controller';
 import { PlatformGuard } from './platform.guard';
 import { PlatformService } from './platform.service';
-import { BackupService } from './backup.service';
+import { BackupModule } from './backup.module';
 
 @Module({
-  imports: [BillingModule, WhatsAppModule],
+  imports: [BillingModule, WhatsAppModule, BackupModule],
   controllers: [PlatformController],
-  providers: [PlatformService, PlatformGuard, BackupService],
+  providers: [PlatformService, PlatformGuard],
 })
 export class PlatformModule {}

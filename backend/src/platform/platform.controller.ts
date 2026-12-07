@@ -2,15 +2,28 @@ import { Body, Controller, Delete, Get, HttpCode, Logger, Param, ParseUUIDPipe, 
 import type { Response } from 'express';
 import { unlink } from 'node:fs/promises';
 import { Throttle } from '@nestjs/throttler';
-import { BackupDownloadDto, ClinicsQuery, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto, UpdateWaTemplateDto } from './platform.dto';
+import { BackupDownloadDto, ClinicsQuery, DrivePasswordDto, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto, UpdateWaTemplateDto } from './platform.dto';
 import { AllowLocked, PlatformGuard, type PlatformRequest } from './platform.guard';
 import { Actor, PlatformService } from './platform.service';
+import { ConfigService } from '@nestjs/config';
+import { OAuthStateCookie } from '../common/oauth-state-cookie';
+import { Env } from '../config/env';
+import { CloudBackupService } from './cloud-backup.service';
 
 /** Painel da plataforma (/plataforma no site). Acesso: ver PlatformGuard. */
 @Controller('platform')
 @UseGuards(PlatformGuard)
 export class PlatformController {
-  constructor(private readonly platform: PlatformService) {}
+  /** Mesmo cookie do retorno do Google (o Drive usa o endereço de retorno do Meet). */
+  private readonly googleStateCookie: OAuthStateCookie;
+
+  constructor(
+    private readonly platform: PlatformService,
+    private readonly cloudBackup: CloudBackupService,
+    config: ConfigService<Env, true>,
+  ) {
+    this.googleStateCookie = new OAuthStateCookie('oauth_google', () => cloudBackup.oauthConfig?.redirectUri, config.get('NODE_ENV', { infer: true }) === 'production');
+  }
 
   @Get('status')
   @AllowLocked()
@@ -168,6 +181,52 @@ export class PlatformController {
   @Throttle({ default: { limit: 3, ttl: 10 * 60_000 } })
   async createRailwayBackup(@Req() req: PlatformRequest) {
     await this.platform.createRailwayBackup(actor(req));
+  }
+
+  // ---------------------------------------------------------- backup diário no Google Drive
+
+  @Get('drive')
+  driveStatus() {
+    return this.cloudBackup.status();
+  }
+
+  @Get('drive/files')
+  driveFiles() {
+    return this.cloudBackup.files();
+  }
+
+  /** Conectar (ou trocar) a conta: exige um código novo do autenticador e define a senha dos backups automáticos. */
+  @Post('drive/connect')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 10 * 60_000 } })
+  async connectDrive(@Req() req: PlatformRequest, @Body() dto: DrivePasswordDto, @Res({ passthrough: true }) res: Response) {
+    const a = actor(req);
+    await this.platform.confirmCode(a, dto.code, 'DRIVE_CONNECT_FAILED');
+    const { url, state } = await this.cloudBackup.startConnect(a.email, dto.password);
+    this.googleStateCookie.set(res, state);
+    return { url };
+  }
+
+  @Put('drive/password')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 5, ttl: 10 * 60_000 } })
+  async changeDrivePassword(@Req() req: PlatformRequest, @Body() dto: DrivePasswordDto) {
+    const a = actor(req);
+    await this.platform.confirmCode(a, dto.code, 'DRIVE_PASSWORD_FAILED');
+    await this.cloudBackup.changePassword(a.email, dto.password);
+  }
+
+  @Post('drive/run')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 3, ttl: 10 * 60_000 } })
+  runDriveBackup(@Req() req: PlatformRequest) {
+    return this.cloudBackup.run('manual', actor(req).email);
+  }
+
+  @Delete('drive')
+  @HttpCode(204)
+  async disconnectDrive(@Req() req: PlatformRequest) {
+    await this.cloudBackup.disconnect(actor(req).email);
   }
 
   @Get('governance')

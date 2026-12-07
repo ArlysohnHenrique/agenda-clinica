@@ -32,12 +32,12 @@ export class GoogleApiError extends Error {
   }
 }
 
-export function buildAuthUrl(config: GoogleOAuthConfig, state: string, loginHint?: string): string {
+export function buildAuthUrl(config: GoogleOAuthConfig, state: string, loginHint?: string, scopes: string[] = GOOGLE_SCOPES): string {
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: 'code',
-    scope: GOOGLE_SCOPES.join(' '),
+    scope: scopes.join(' '),
     // offline + consent: garante o refresh token, usado para criar salas sem o profissional logado no Google.
     access_type: 'offline',
     prompt: 'consent',
@@ -204,7 +204,7 @@ async function postForm(url: string, body: Record<string, string>, fetchFn: Fetc
   return readJson(res);
 }
 
-async function readJson(res: Response): Promise<Record<string, unknown>> {
+export async function readJson(res: Response): Promise<Record<string, unknown>> {
   let data: Record<string, unknown> = {};
   try {
     data = (await res.json()) as Record<string, unknown>;

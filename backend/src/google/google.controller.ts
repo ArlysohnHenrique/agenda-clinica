@@ -6,6 +6,7 @@ import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public } from '../common/decorators';
 import { OAuthStateCookie } from '../common/oauth-state-cookie';
 import { Env } from '../config/env';
+import { CloudBackupService, DRIVE_STATE_PREFIX } from '../platform/cloud-backup.service';
 import { GoogleService, GoogleStatus } from './google.service';
 
 @Controller('google')
@@ -15,6 +16,7 @@ export class GoogleController {
   constructor(
     private readonly google: GoogleService,
     private readonly config: ConfigService<Env, true>,
+    private readonly cloudBackup: CloudBackupService,
   ) {
     this.stateCookie = new OAuthStateCookie('oauth_google', () => google.oauthConfig?.redirectUri, config.get('NODE_ENV', { infer: true }) === 'production');
   }
@@ -44,7 +46,15 @@ export class GoogleController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
-    const result = await this.google.handleCallback({ code, state, error, cookieState: this.stateCookie.read(req) });
+    const cookieState = this.stateCookie.read(req);
+    // Conexão do Google Drive do painel da plataforma (backup diário): mesmo endereço de retorno, outro destino.
+    if (state?.startsWith(DRIVE_STATE_PREFIX)) {
+      const driveResult = await this.cloudBackup.handleCallback({ code, state, error, cookieState });
+      this.stateCookie.clear(res);
+      res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/plataforma?drive=${driveResult}`);
+      return;
+    }
+    const result = await this.google.handleCallback({ code, state, error, cookieState });
     this.stateCookie.clear(res);
     res.redirect(303, `${this.config.get('FRONTEND_URL', { infer: true })}/configuracoes?aba=google&google=${result}`);
   }

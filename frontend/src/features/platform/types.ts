@@ -176,6 +176,13 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   RAILWAY_BACKUP: 'Pediu um backup no Railway',
   KEY_REVEAL: 'Viu a chave do prontuário',
   KEY_REVEAL_FAILED: 'Errou o código ao ver a chave',
+  DRIVE_CONNECT: 'Conectou o Google Drive dos backups',
+  DRIVE_CONNECT_FAILED: 'Errou o código ao conectar o Drive',
+  DRIVE_DISCONNECT: 'Desconectou o Google Drive dos backups',
+  DRIVE_PASSWORD: 'Trocou a senha dos backups automáticos',
+  DRIVE_PASSWORD_FAILED: 'Errou o código ao trocar a senha dos backups',
+  DRIVE_BACKUP: 'Backup enviado ao Google Drive',
+  DRIVE_BACKUP_FAILED: 'Backup no Google Drive falhou',
 };
 
 export const platformKeys = {
@@ -191,6 +198,8 @@ export const platformKeys = {
   whatsappTemplates: ['platform', 'whatsapp', 'templates'] as const,
   backups: ['platform', 'backups'] as const,
   railwayBackups: ['platform', 'backups', 'railway'] as const,
+  drive: ['platform', 'backups', 'drive'] as const,
+  driveFiles: ['platform', 'backups', 'drive', 'files'] as const,
 };
 
 export interface BackupsOverview {
@@ -254,4 +263,27 @@ export interface PlanLimits {
   dailyPaymentLinks: number | null;
   dailyMeetings: number | null;
   reminders: boolean;
+}
+
+export interface DriveStatus {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  connectedAt: string | null;
+  connectedBy: string | null;
+  keep: number;
+  folderName: string;
+  running: boolean;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  lastFileName: string | null;
+  lastBytes: number | null;
+}
+
+export interface DriveFile {
+  id: string;
+  name: string;
+  size: number | null;
+  createdTime: string;
 }

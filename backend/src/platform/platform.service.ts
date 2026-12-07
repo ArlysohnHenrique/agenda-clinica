@@ -136,7 +136,7 @@ export class PlatformService {
       this.prisma.platformAuditLog.findFirst({ where: { action: 'KEY_REVEAL' }, orderBy: { createdAt: 'desc' }, select: { email: true, createdAt: true } }),
     ]);
     const history = await this.prisma.platformAuditLog.findMany({
-      where: { action: { in: ['BACKUP_DOWNLOAD', 'BACKUP_FAILED', 'RAILWAY_BACKUP', 'KEY_REVEAL'] } },
+      where: { action: { in: ['BACKUP_DOWNLOAD', 'BACKUP_FAILED', 'RAILWAY_BACKUP', 'KEY_REVEAL', 'DRIVE_CONNECT', 'DRIVE_DISCONNECT', 'DRIVE_PASSWORD', 'DRIVE_BACKUP', 'DRIVE_BACKUP_FAILED'] } },
       orderBy: { createdAt: 'desc' },
       take: 20,
       select: { id: true, email: true, action: true, detail: true, createdAt: true },

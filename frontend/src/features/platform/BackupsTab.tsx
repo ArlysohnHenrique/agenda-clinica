@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Copy, DatabaseBackup, Download, Eye, EyeOff, KeyRound, RefreshCw, Server } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Cloud, Copy, DatabaseBackup, Download, Eye, EyeOff, KeyRound, RefreshCw, Server, Upload } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/Field';
 import { Badge, Card } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
 import { Loading } from './OverviewTab';
-import { AUDIT_ACTION_LABEL, formatDateTime, platformKeys, type BackupsOverview, type RailwayBackups } from './types';
+import { AUDIT_ACTION_LABEL, formatDateTime, platformKeys, type BackupsOverview, type DriveFile, type DriveStatus, type RailwayBackups } from './types';
 
 const DAY_MS = 86_400_000;
 /** Depois deste prazo sem backup baixado, o painel avisa. */
@@ -36,11 +36,259 @@ export function BackupsTab() {
   if (isLoading || !data) return <Loading />;
   return (
     <div className="space-y-6">
+      <DriveCard />
       <DatabaseBackupCard overview={data} />
       <RailwayCard />
       <EncryptionKeyCard overview={data} />
       <HistoryCard overview={data} />
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ Google Drive (diário)
+
+/** Depois disso sem um backup diário com sucesso, o painel avisa. */
+const DRIVE_STALE_MS = 26 * 60 * 60_000;
+
+function DriveCard() {
+  const queryClient = useQueryClient();
+  const [showFiles, setShowFiles] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const { data, isLoading } = useQuery({ queryKey: platformKeys.drive, queryFn: () => api.get<DriveStatus>('/platform/drive') });
+  const files = useQuery({
+    queryKey: platformKeys.driveFiles,
+    queryFn: () => api.get<DriveFile[]>('/platform/drive/files'),
+    enabled: showFiles && !!data?.connected,
+    retry: false,
+  });
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['platform', 'backups'] });
+
+  const run = useMutation({
+    mutationFn: () => api.post<{ fileName: string; bytes: number }>('/platform/drive/run'),
+    onSuccess: (r) => {
+      toast.success(`Backup enviado ao Google Drive: ${r.fileName}`);
+      refresh();
+    },
+    onError: (e) => {
+      toast.error(errorMessage(e));
+      refresh();
+    },
+  });
+  const disconnect = useMutation({
+    mutationFn: () => api.delete('/platform/drive'),
+    onSuccess: () => {
+      setConfirmDisconnect(false);
+      toast.success('Google Drive desconectado. Os arquivos que já estão lá continuam no Drive.');
+      refresh();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  if (isLoading || !data) return null;
+  const lastOk = data.lastSuccessAt ? new Date(data.lastSuccessAt).getTime() : 0;
+  const healthy = data.connected && !data.lastError && Date.now() - lastOk < DRIVE_STALE_MS;
+
+  return (
+    <Card className="p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700">
+          <Cloud className="size-5" />
+        </span>
+        <div>
+          <h3 className="font-semibold text-slate-900">Backup diário no Google Drive</h3>
+          <p className="mt-1 text-sm text-slate-600">
+            Todo dia às 4h o sistema gera o backup completo, protegido por senha, e envia para a pasta "{data.folderName}" de uma conta Google. Ficam os{' '}
+            {data.keep} mais recentes; os mais antigos vão para a lixeira do Drive.
+          </p>
+        </div>
+      </div>
+
+      {!data.configured ? (
+        <div className="mt-4 flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>Preencha o Client ID e o Client Secret do Google em Configurações → Google (os mesmos do Meet).</span>
+        </div>
+      ) : !data.connected ? (
+        <DrivePasswordForm mode="connect" />
+      ) : (
+        <div className="mt-4 space-y-4">
+          <div
+            className={
+              data.lastError
+                ? 'flex gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700'
+                : healthy
+                  ? 'flex gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800'
+                  : 'flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800'
+            }
+          >
+            {healthy ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" />}
+            <span>
+              {data.running
+                ? 'Enviando um backup agora...'
+                : data.lastError
+                  ? `A última tentativa (${formatDateTime(data.lastRunAt)}) falhou: ${data.lastError}`
+                  : data.lastSuccessAt
+                    ? `Último backup enviado em ${formatDateTime(data.lastSuccessAt)}${data.lastFileName ? ` · ${data.lastFileName}` : ''}${data.lastBytes ? ` · ${(data.lastBytes / 1024 / 1024).toFixed(2)} MB` : ''}.`
+                    : 'Conectado. O primeiro backup automático sai na próxima madrugada, às 4h. Para testar já, clique em "Fazer backup agora".'}
+              {data.lastError && data.lastSuccessAt && ` Último com sucesso: ${formatDateTime(data.lastSuccessAt)}.`}
+            </span>
+          </div>
+
+          <dl className="space-y-1 text-sm">
+            <div className="flex flex-wrap gap-x-2">
+              <dt className="text-slate-500">Conta Google:</dt>
+              <dd className="text-slate-800">{data.email ?? '—'}</dd>
+            </div>
+            <div className="flex flex-wrap gap-x-2">
+              <dt className="text-slate-500">Conectada em:</dt>
+              <dd className="text-slate-800">
+                {formatDateTime(data.connectedAt)}
+                {data.connectedBy && ` por ${data.connectedBy}`}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" loading={run.isPending} disabled={data.running} onClick={() => run.mutate()}>
+              <Upload className="size-4" /> Fazer backup agora
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setShowFiles((v) => !v)}>
+              {showFiles ? 'Esconder arquivos' : 'Ver arquivos no Drive'}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setChangingPassword((v) => !v)}>
+              <KeyRound className="size-4" /> Trocar senha
+            </Button>
+            {confirmDisconnect ? (
+              <>
+                <Button size="sm" variant="danger" loading={disconnect.isPending} onClick={() => disconnect.mutate()}>
+                  Sim, desconectar
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmDisconnect(false)}>
+                  Cancelar
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="ghost" onClick={() => setConfirmDisconnect(true)}>
+                Desconectar
+              </Button>
+            )}
+          </div>
+
+          {changingPassword && <DrivePasswordForm mode="change" onDone={() => setChangingPassword(false)} />}
+
+          {showFiles &&
+            (files.isLoading ? (
+              <p className="text-sm text-slate-500">Consultando o Google Drive...</p>
+            ) : files.error ? (
+              <p className="text-sm text-rose-700">{errorMessage(files.error)}</p>
+            ) : !files.data?.length ? (
+              <p className="text-sm text-slate-500">Nenhum arquivo na pasta ainda.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200 text-sm">
+                {files.data.map((f) => (
+                  <li key={f.id} className="flex flex-wrap justify-between gap-x-4 px-3 py-2">
+                    <span className="font-mono text-xs text-slate-800">{f.name}</span>
+                    <span className="text-xs text-slate-500">
+                      {formatDateTime(f.createdTime)}
+                      {f.size != null && ` · ${(f.size / 1024 / 1024).toFixed(2)} MB`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ))}
+          <p className="text-xs text-slate-500">
+            Para restaurar, baixe o arquivo do Drive e siga "Como restaurar um backup?" abaixo, com a senha dos backups automáticos. Se algum backup
+            diário falhar, os administradores recebem um e-mail.
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Senha dos backups automáticos: ao conectar (leva ao login do Google) ou ao trocar. */
+function DrivePasswordForm({ mode, onDone }: { mode: 'connect' | 'change'; onDone?: () => void }) {
+  const queryClient = useQueryClient();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [code, setCode] = useState('');
+  const ready = password.length >= 12 && confirm === password && code.length === 6;
+
+  const submit = useMutation({
+    mutationFn: async () => {
+      if (mode === 'connect') {
+        const { url } = await api.post<{ url: string }>('/platform/drive/connect', { password, code });
+        window.location.assign(url);
+      } else {
+        await api.put('/platform/drive/password', { password, code });
+      }
+    },
+    onSuccess: () => {
+      if (mode === 'change') {
+        toast.success('Senha trocada. Os próximos backups usam a senha nova; os antigos continuam com a anterior.');
+        void queryClient.invalidateQueries({ queryKey: ['platform', 'backups'] });
+        onDone?.();
+      }
+    },
+    onError: (e) => {
+      setCode('');
+      toast.error(errorMessage(e));
+    },
+  });
+
+  return (
+    <form
+      className="mt-4 space-y-3 rounded-xl bg-slate-50 p-4"
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) submit.mutate();
+      }}
+    >
+      {mode === 'connect' && (
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
+          <li>No Google Cloud (mesmo projeto do Meet), ative a "Google Drive API" em APIs e serviços → Biblioteca.</li>
+          <li>Escolha a senha dos backups automáticos e guarde num gerenciador de senhas: sem ela, os arquivos do Drive não abrem.</li>
+          <li>Clique em Conectar e entre na conta Google que vai guardar os backups.</li>
+        </ol>
+      )}
+      <div className="grid gap-3 md:grid-cols-3">
+        <Input
+          label={mode === 'connect' ? 'Senha dos backups automáticos' : 'Nova senha dos backups'}
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={password && password.length < 12 ? 'Use pelo menos 12 caracteres' : undefined}
+        />
+        <Input
+          label="Repita a senha"
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          error={confirm && confirm !== password ? 'As senhas não são iguais' : undefined}
+        />
+        <Input
+          label="Código do autenticador"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          placeholder="000000"
+          value={code}
+          onChange={(e) => setCode(onlyDigits(e.target.value))}
+        />
+      </div>
+      <Button type="submit" size="sm" disabled={!ready} loading={submit.isPending}>
+        {mode === 'connect' ? (
+          <>
+            <Cloud className="size-4" /> Conectar Google Drive
+          </>
+        ) : (
+          'Salvar senha nova'
+        )}
+      </Button>
+    </form>
   );
 }
 
