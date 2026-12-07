@@ -19,6 +19,7 @@ import { PublicPaymentPage } from './pages/PublicPaymentPage';
 import { PublicPortalPage } from './pages/PublicPortalPage';
 import { ReceiptPage } from './pages/ReceiptPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import { SettingsPage } from './pages/SettingsPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
 import { TeamPage } from './pages/TeamPage';
@@ -33,6 +34,8 @@ export function App() {
       <Route path="/paciente/:token" element={<PublicPortalPage />} />
       {/* Apresentação do sistema para quem ainda não tem conta. */}
       <Route path="/conheca" element={<LandingPage />} />
+      <Route path="/privacidade" element={<PrivacyPage />} />
+      <Route path="/termos" element={<TermsPage />} />
       <Route path="*" element={<PrivateApp />} />
     </Routes>
   );

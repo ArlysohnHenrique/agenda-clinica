@@ -136,12 +136,18 @@ export function LandingPage() {
       <footer className="py-12">
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-5 px-6 text-sm text-slate-600">
           <Brand small />
-          <nav className="flex gap-[18px]" aria-label="Rodapé">
+          <nav className="flex flex-wrap gap-[18px]" aria-label="Rodapé">
             {MENU.filter((m) => ['recursos', 'planos', 'duvidas'].includes(m.id)).map((m) => (
               <a key={m.id} href={`#${m.id}`} onClick={(e) => goTo(e, m.id)} className="hover:text-slate-900">
                 {m.label}
               </a>
             ))}
+            <Link to="/privacidade" className="hover:text-slate-900">
+              Privacidade
+            </Link>
+            <Link to="/termos" className="hover:text-slate-900">
+              Termos
+            </Link>
             <Link to="/login" className="hover:text-slate-900">
               Entrar
             </Link>

@@ -83,6 +83,17 @@ export function RegisterPage() {
         <Button type="submit" className="h-12 w-full" loading={isSubmitting}>
           Criar conta
         </Button>
+        <p className="text-center text-xs text-slate-500">
+          Ao criar a conta, você concorda com os{' '}
+          <Link to="/termos" target="_blank" className="font-medium text-brand-700 hover:underline">
+            Termos de Uso
+          </Link>{' '}
+          e a{' '}
+          <Link to="/privacidade" target="_blank" className="font-medium text-brand-700 hover:underline">
+            Política de Privacidade
+          </Link>
+          .
+        </p>
       </form>
       <p className="mt-6 text-center text-sm text-slate-600">
         Já tem conta?{' '}
