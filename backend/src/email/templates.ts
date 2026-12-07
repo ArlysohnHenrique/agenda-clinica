@@ -43,3 +43,39 @@ export function accountExistsMessage(to: string, loginUrl: string): EmailMessage
     ),
   };
 }
+
+/** Link para criar uma senha nova (vale 1 hora, uso único). */
+export function resetPasswordMessage(to: string, name: string, url: string): EmailMessage {
+  return {
+    to,
+    subject: 'Redefinir sua senha',
+    text: `Olá, ${name}!\n\nRecebemos um pedido para redefinir a senha da sua conta na Agenda Clínica. Para criar uma senha nova, abra o link abaixo (vale 1 hora e só pode ser usado uma vez):\n\n${url}\n\nSe você não pediu, ignore este e-mail: sua senha continua a mesma.`,
+    html: layout(
+      'Redefinir sua senha',
+      [
+        `Olá, ${escapeHtml(name)}!`,
+        'Recebemos um pedido para redefinir a senha da sua conta na Agenda Clínica. O link abaixo vale 1 hora e só pode ser usado uma vez.',
+        'Se você não pediu, ignore este e-mail: sua senha continua a mesma.',
+      ],
+      { label: 'Criar senha nova', url },
+    ),
+  };
+}
+
+/** Aviso depois que a senha foi trocada pelo link (se não foi o dono, ele fica sabendo). */
+export function passwordChangedMessage(to: string, name: string, forgotUrl: string): EmailMessage {
+  return {
+    to,
+    subject: 'Sua senha foi alterada',
+    text: `Olá, ${name}!\n\nA senha da sua conta na Agenda Clínica acabou de ser alterada e todas as sessões abertas foram encerradas.\n\nSe não foi você, peça uma senha nova agora: ${forgotUrl}`,
+    html: layout(
+      'Sua senha foi alterada',
+      [
+        `Olá, ${escapeHtml(name)}!`,
+        'A senha da sua conta na Agenda Clínica acabou de ser alterada e todas as sessões abertas foram encerradas.',
+        'Se não foi você, peça uma senha nova agora mesmo.',
+      ],
+      { label: 'Pedir senha nova', url: forgotUrl },
+    ),
+  };
+}

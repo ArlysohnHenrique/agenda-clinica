@@ -5,7 +5,7 @@ import { AuthUser } from '../common/auth-user';
 import { REFRESH_COOKIE } from '../common/cookies';
 import { CurrentUser, Public } from '../common/decorators';
 import { AuthCookies } from './auth-cookies';
-import { LoginDto, RegisterDto, ResendVerificationDto, VerifyEmailDto } from './auth.dto';
+import { ForgotPasswordDto, LoginDto, RegisterDto, ResendVerificationDto, ResetPasswordDto, VerifyEmailDto } from './auth.dto';
 import { AuthService, PublicUser, RefreshRaceException, RequestMeta } from './auth.service';
 
 @Controller('auth')
@@ -50,6 +50,24 @@ export class AuthController {
   @Post('resend-verification')
   async resendVerification(@Body() dto: ResendVerificationDto): Promise<void> {
     await this.auth.resendVerification(dto.email);
+  }
+
+  /** "Esqueci minha senha": manda o link por e-mail (responde igual exista o e-mail ou não). */
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60 * 60_000 } })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Post('forgot-password')
+  async forgotPassword(@Body() dto: ForgotPasswordDto): Promise<void> {
+    await this.auth.forgotPassword(dto.email);
+  }
+
+  /** Página /nova-senha: troca a senha com o token do link. Não entra sozinho: a pessoa faz login com a senha nova. */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60 * 60_000 } })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Post('reset-password')
+  async resetPassword(@Body() dto: ResetPasswordDto, @Req() req: Request): Promise<void> {
+    await this.auth.resetPassword(dto, this.meta(req));
   }
 
   @Public()

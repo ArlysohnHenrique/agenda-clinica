@@ -8,6 +8,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { FinancePage } from './pages/FinancePage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
+import { ForgotPasswordPage, NewPasswordPage } from './pages/PasswordResetPages';
 import { PatientDetailPage } from './pages/PatientDetailPage';
 import { PatientDocumentPage } from './pages/PatientDocumentPage';
 import { PatientsPage } from './pages/PatientsPage';
@@ -44,9 +45,11 @@ function PrivateApp() {
         <Route element={<RequireGuest />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/cadastro" element={<RegisterPage />} />
+          <Route path="/esqueci-senha" element={<ForgotPasswordPage />} />
         </Route>
         {/* Link do e-mail de confirmação: funciona com ou sem alguém logado no navegador. */}
         <Route path="/confirmar-email" element={<ConfirmEmailPage />} />
+        <Route path="/nova-senha" element={<NewPasswordPage />} />
 
         <Route element={<RequireAuth />}>
           {/* Painel da plataforma: o servidor confere a lista de administradores e o 2FA. */}

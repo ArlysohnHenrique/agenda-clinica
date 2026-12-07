@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, Role } from '@prisma/client';
@@ -8,9 +8,9 @@ import { AccessTokenPayload } from '../common/auth-user';
 import { randomToken, sha256Hex } from '../common/crypto';
 import { Env } from '../config/env';
 import { EmailService } from '../email/email.service';
-import { accountExistsMessage, verifyEmailMessage } from '../email/templates';
+import { accountExistsMessage, passwordChangedMessage, resetPasswordMessage, verifyEmailMessage } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
-import { LoginDto, RegisterDto } from './auth.dto';
+import { LoginDto, RegisterDto, ResetPasswordDto } from './auth.dto';
 import { LoginAttempts } from './login-attempts';
 import { getDummyHash, hashPassword, verifyPassword } from './password';
 import { isWithinRotationGrace } from './session-rotation';
@@ -24,6 +24,9 @@ export class RefreshRaceException extends UnauthorizedException {}
 
 /** Validade do link de confirmação do cadastro. */
 const EMAIL_TOKEN_TTL_MS = 24 * 3_600_000;
+
+/** Validade do link de "Esqueci minha senha". */
+const RESET_TOKEN_TTL_MS = 3_600_000;
 
 /** Resultado do cadastro: entra direto (sem confirmação de e-mail) ou aguarda a confirmação. */
 export type RegisterResult = { kind: 'session'; tokens: IssuedTokens } | { kind: 'pending' };
@@ -149,6 +152,49 @@ export class AuthService {
       data: { emailTokenHash: sha256Hex(token), emailTokenExpiresAt: new Date(Date.now() + EMAIL_TOKEN_TTL_MS) },
     });
     await this.email.send(verifyEmailMessage(email, user.name, this.confirmUrl(token)));
+  }
+
+  /**
+   * "Esqueci minha senha": manda o link por e-mail. A resposta é igual exista o e-mail ou não.
+   * Fica de fora: conta demo (senha divulgada), conta desativada e cadastro ainda não confirmado.
+   */
+  async forgotPassword(email: string): Promise<void> {
+    if (!this.email.enabled) {
+      throw new ServiceUnavailableException('A recuperação de senha por e-mail não está disponível no momento. Fale com o suporte.');
+    }
+    if (this.demo.isDemoEmail(email)) return;
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, name: true, active: true, emailVerifiedAt: true, emailTokenHash: true },
+    });
+    if (!user || !user.active || isPending(user)) return;
+    const token = randomToken(32);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordResetTokenHash: sha256Hex(token), passwordResetExpiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS) },
+    });
+    await this.email.send(resetPasswordMessage(email, user.name, `${this.frontendUrl}/nova-senha?token=${token}`));
+  }
+
+  /** Link do e-mail + senha nova: troca a senha, encerra todas as sessões e avisa o dono por e-mail. */
+  async resetPassword(dto: ResetPasswordDto, meta: RequestMeta): Promise<void> {
+    const invalid = new BadRequestException('Este link para criar uma senha nova é inválido ou expirou. Peça outro.');
+    const user = await this.prisma.user.findFirst({
+      where: { passwordResetTokenHash: sha256Hex(dto.token), passwordResetExpiresAt: { gt: new Date() } },
+      select: { id: true, clinicId: true, name: true, email: true, active: true },
+    });
+    if (!user || !user.active || this.demo.isDemoEmail(user.email)) throw invalid;
+    const passwordHash = await hashPassword(dto.password);
+    // Uso único: só a primeira requisição com este link consegue trocar a senha.
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: user.id, passwordResetTokenHash: sha256Hex(dto.token) },
+      data: { passwordHash, passwordResetTokenHash: null, passwordResetExpiresAt: null, failedLogins: 0, lockedUntil: null },
+    });
+    if (count === 0) throw invalid;
+    await this.revokeAllSessions(user.id);
+    this.attempts.clearEmail(user.email);
+    await this.audit.log({ clinicId: user.clinicId, userId: user.id, action: 'PASSWORD_RESET', entity: 'User', entityId: user.id, ip: meta.ip });
+    await this.email.send(passwordChangedMessage(user.email, user.name, `${this.frontendUrl}/esqueci-senha`)).catch(() => undefined);
   }
 
   private async registerWithoutConfirmation(dto: RegisterDto, passwordHash: string, meta: RequestMeta): Promise<IssuedTokens> {

@@ -81,6 +81,13 @@ export class LoginAttempts {
     }
   }
 
+  /** Senha redefinida pelo link do e-mail: o dono provou ser dono, então zera os bloqueios deste e-mail. */
+  clearEmail(email: string): void {
+    const suffix = `|${email.toLowerCase()}`;
+    this.entries.delete(this.emailKey(email));
+    for (const key of this.entries.keys()) if (key.endsWith(suffix)) this.entries.delete(key);
+  }
+
   private pairKey(email: string, ip: string): string {
     return `ip:${ip}|${email.toLowerCase()}`;
   }

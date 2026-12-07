@@ -8,9 +8,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { zonedParts, zonedToUtc } from '../src/common/timezone';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { DemoService } from '../src/demo/demo.service';
 import { SettingsService } from '../src/settings/settings.service';
 import { WaConnectionService } from '../src/whatsapp/wa-connection.service';
-import { WaOutboxService } from '../src/whatsapp/wa-outbox.service';
+import { DEMO_SKIP, WaOutboxService } from '../src/whatsapp/wa-outbox.service';
 import { WaTemplatesService } from '../src/whatsapp/wa-templates.service';
 
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -294,6 +295,24 @@ describe('WhatsApp embutido (e2e)', () => {
     expect(offline.body.whatsapp).toMatchObject({ sent: false, reason: expect.stringContaining('desconectado') });
     fakeConnection.isOpen = true;
     expect(sent.length).toBe(before + 1);
+  });
+
+  it('conta de demonstração: nada sai pelo WhatsApp do sistema (nem fila, nem botão)', async () => {
+    const id = await book(120);
+    const before = sent.length;
+    const spy = jest.spyOn(app.get(DemoService), 'isDemoClinic').mockImplementation(async (c: string) => c === clinicId);
+    try {
+      await outbox.drain();
+      const pending = await messages(id);
+      expect(pending.length).toBeGreaterThan(0);
+      expect(pending.every((m) => m.status === 'SKIPPED' && m.error === DEMO_SKIP)).toBe(true);
+
+      const now = await admin.post(`/api/appointments/${id}/whatsapp/reminder`).set(H).expect(200);
+      expect(now.body).toEqual({ sent: false, reason: DEMO_SKIP });
+      expect(sent.length).toBe(before);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('botões do agendamento: link da sala e lembrete saem pelo WhatsApp do sistema', async () => {

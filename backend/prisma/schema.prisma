@@ -163,6 +163,9 @@ model User {
   emailVerifiedAt           DateTime?
   emailTokenHash            String?   @unique @db.VarChar(64)
   emailTokenExpiresAt       DateTime?
+  // "Esqueci minha senha": hash do link de redefinição (1 h, uso único). O token em si nunca é guardado.
+  passwordResetTokenHash    String?   @unique @db.VarChar(64)
+  passwordResetExpiresAt    DateTime?
   // Verificação em duas etapas (painel da plataforma): segredo TOTP criptografado e o último
   // intervalo de 30 s aceito (o mesmo código não vale duas vezes).
   totpSecretEnc             String?

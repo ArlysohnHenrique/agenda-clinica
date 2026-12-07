@@ -40,6 +40,24 @@ export class VerifyEmailDto {
   token: string;
 }
 
+export class ForgotPasswordDto {
+  @NormalizeEmail()
+  @IsEmail({}, { message: 'E-mail inválido' })
+  @MaxLength(254)
+  email: string;
+}
+
+/** Token do link de redefinição de senha + a senha nova. */
+export class ResetPasswordDto {
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{43}$/, { message: 'Link de redefinição inválido' })
+  token: string;
+
+  @IsString()
+  @Matches(PASSWORD_REGEX, { message: PASSWORD_MESSAGE })
+  password: string;
+}
+
 export class ResendVerificationDto {
   @NormalizeEmail()
   @IsEmail({}, { message: 'E-mail inválido' })

@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentStatus, Prisma, WaKind } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { DemoService } from '../demo/demo.service';
 import { addDaysYmd, zonedParts } from '../common/timezone';
 import { GoogleService } from '../google/google.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -121,6 +122,9 @@ const clinicCanSend = (now: Date): Prisma.ClinicWhereInput => ({
 });
 /** Plano pago válido (para as mensagens que não dependem dos lembretes ligados). */
 const clinicPlanValid = (now: Date): Prisma.ClinicWhereInput => ({ plan: { not: 'FREE' }, OR: [{ planExpiresAt: null }, { planExpiresAt: { gt: now } }] });
+/** Motivo mostrado quando a conta de demonstração tenta enviar algo. */
+export const DEMO_SKIP = 'A conta de demonstração não envia mensagens pelo WhatsApp';
+
 const patientCanReceive: Prisma.PatientWhereInput = { whatsappOptIn: true, phone: { not: null }, anonymizedAt: null, archivedAt: null };
 
 const messageInclude = {
@@ -178,6 +182,7 @@ export class WaOutboxService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly templates: WaTemplatesService,
     private readonly config: ConfigService<Env, true>,
+    private readonly demo: DemoService,
   ) {}
 
   onModuleInit(): void {
@@ -611,7 +616,9 @@ export class WaOutboxService implements OnModuleInit {
   /** Envia uma mensagem da fila. Devolve true se algo foi enviado. */
   private async sendOne(message: QueuedMessage): Promise<boolean> {
     const now = new Date();
-    const skip = this.skipReason(message, now);
+    // A conta de demonstração é pública (senha divulgada): nada sai pelo WhatsApp do sistema a partir dela,
+    // senão qualquer visitante poderia mandar mensagens a números de terceiros e o número seria banido.
+    const skip = (await this.demo.isDemoClinic(message.clinicId)) ? DEMO_SKIP : this.skipReason(message, now);
     if (skip) {
       await this.prisma.whatsAppMessage.update({ where: { id: message.id }, data: { status: 'SKIPPED', error: skip } });
       return false;

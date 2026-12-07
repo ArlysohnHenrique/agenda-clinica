@@ -51,7 +51,14 @@ export function LoginPage() {
     <AuthShell title="Bem-vindo de volta" subtitle="Entre para acessar a agenda do seu consultório.">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <Input label="E-mail" type="email" autoComplete="email" autoFocus error={errors.email?.message} {...register('email')} />
-        <Input label="Senha" type="password" autoComplete="current-password" error={errors.password?.message} {...register('password')} />
+        <div>
+          <Input label="Senha" type="password" autoComplete="current-password" error={errors.password?.message} {...register('password')} />
+          <div className="mt-1.5 text-right">
+            <Link to="/esqueci-senha" className="text-[13px] font-medium text-brand-700 hover:underline">
+              Esqueci minha senha
+            </Link>
+          </div>
+        </div>
         <Button type="submit" className="h-12 w-full" loading={isSubmitting}>
           Entrar
         </Button>
