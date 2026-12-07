@@ -40,6 +40,8 @@ export interface MpPayment {
   status: string; // approved, pending, in_process, rejected, refunded, cancelled, charged_back
   external_reference: string | null;
   transaction_amount: number;
+  /** Quanto já foi devolvido; reembolso parcial deixa o status em approved. */
+  transaction_amount_refunded?: number;
   payment_type_id: string; // bank_transfer (PIX), credit_card, debit_card, account_money...
   payment_method_id?: string;
   fee_details?: { amount: number; type?: string }[];

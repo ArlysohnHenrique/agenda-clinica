@@ -5,7 +5,9 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { Env } from '../config/env';
 import { DemoService } from '../demo/demo.service';
-import { createPreference, FetchFn, getPayment, grossUp } from '../payments/mercadopago.client';
+import { EmailService } from '../email/email.service';
+import { subscriptionRefundMessage } from '../email/templates';
+import { createPreference, FetchFn, getPayment, grossUp, MpPayment } from '../payments/mercadopago.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { LimitsService } from './limits.service';
@@ -57,6 +59,7 @@ export class BillingService {
     private readonly demo: DemoService,
     private readonly audit: AuditService,
     private readonly limits: LimitsService,
+    private readonly email: EmailService,
   ) {}
 
   async pricing(): Promise<PlatformPricing> {
@@ -96,10 +99,23 @@ export class BillingService {
       this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: { plan: true, planCycle: true, planExpiresAt: true, trialEndsAt: true } }),
       this.pricing(),
       this.prisma.subscriptionCharge.findMany({
-        where: { clinicId: actor.clinicId, status: 'PAID' },
+        where: { clinicId: actor.clinicId, status: { in: ['PAID', 'REFUNDED'] } },
         orderBy: { paidAt: 'desc' },
         take: 24,
-        select: { id: true, plan: true, cycle: true, paidCents: true, method: true, paidAt: true, periodStart: true, periodEnd: true },
+        select: {
+          id: true,
+          plan: true,
+          cycle: true,
+          status: true,
+          paidCents: true,
+          method: true,
+          paidAt: true,
+          periodStart: true,
+          periodEnd: true,
+          refundedCents: true,
+          refundedAt: true,
+          refundKind: true,
+        },
       }),
       this.limits.usage(actor.clinicId),
       this.demo.isDemoClinic(actor.clinicId),
@@ -177,8 +193,17 @@ export class BillingService {
 
     // Se a consulta falhar, o erro devolve 5xx e o Mercado Pago reenvia o aviso depois.
     const mp = await getPayment(this.fetchFn, token, dataId);
-    if (mp.status !== 'approved' || !mp.external_reference || !/^[0-9a-f-]{36}$/i.test(mp.external_reference)) return;
-    const charge = await this.prisma.subscriptionCharge.findUnique({ where: { id: mp.external_reference }, include: { clinic: true } });
+    if (!mp.external_reference || !/^[0-9a-f-]{36}$/i.test(mp.external_reference)) return;
+    if (mp.status === 'refunded' || mp.status === 'charged_back') return this.revoke(mp, mp.status);
+    if (mp.status !== 'approved') return;
+    await this.activate(mp);
+    // Reembolso parcial: o pagamento continua aprovado, então o plano fica; só registra e avisa.
+    const refundedCents = Math.round((mp.transaction_amount_refunded ?? 0) * 100);
+    if (refundedCents > 0) await this.partialRefund(mp, refundedCents);
+  }
+
+  private async activate(mp: MpPayment): Promise<void> {
+    const charge = await this.prisma.subscriptionCharge.findUnique({ where: { id: mp.external_reference! }, include: { clinic: true } });
     if (!charge) return;
 
     const paidCents = Math.round(mp.transaction_amount * 100);
@@ -225,5 +250,76 @@ export class BillingService {
         detail: `${charge.plan}/${charge.cycle} ${(paidCents / 100).toFixed(2)} até ${period.end.toISOString().slice(0, 10)}`,
       },
     });
+  }
+
+  /**
+   * Devolução total ou contestação no cartão: a cobrança vira REFUNDED e a clínica perde o período que ela liberou.
+   * Se a clínica já trocou de plano depois desse pagamento, o plano atual fica como está.
+   */
+  private async revoke(mp: MpPayment, kind: 'refunded' | 'charged_back'): Promise<void> {
+    const charge = await this.prisma.subscriptionCharge.findUnique({ where: { mpPaymentId: String(mp.id) }, include: { clinic: { select: { name: true } } } });
+    if (!charge || charge.status !== 'PAID') return;
+    const now = new Date();
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Só o primeiro aviso desfaz (o Mercado Pago pode repetir).
+      const { count } = await tx.subscriptionCharge.updateMany({
+        where: { id: charge.id, status: 'PAID' },
+        data: { status: 'REFUNDED', refundedCents: charge.paidCents, refundedAt: now, refundKind: kind },
+      });
+      if (count === 0) return null;
+      const clinic = await tx.clinic.findUniqueOrThrow({ where: { id: charge.clinicId }, select: { plan: true, planExpiresAt: true } });
+      if (clinic.plan !== charge.plan || !clinic.planExpiresAt || !charge.periodStart || !charge.periodEnd) {
+        return { changed: false, plan: clinic.plan, expiresAt: clinic.planExpiresAt };
+      }
+      // Tira só a duração paga por esta cobrança: renovações feitas depois continuam valendo.
+      const end = new Date(clinic.planExpiresAt.getTime() - (charge.periodEnd.getTime() - charge.periodStart.getTime()));
+      if (end <= now) {
+        await tx.clinic.update({ where: { id: charge.clinicId }, data: { plan: 'FREE', planCycle: null, planExpiresAt: null, planUpdatedAt: now } });
+        return { changed: true, plan: 'FREE' as const, expiresAt: null };
+      }
+      await tx.clinic.update({ where: { id: charge.clinicId }, data: { planExpiresAt: end, planUpdatedAt: now } });
+      return { changed: true, plan: clinic.plan, expiresAt: end };
+    });
+    if (!result) return;
+
+    const action = kind === 'charged_back' ? 'SUBSCRIPTION_CHARGEBACK' : 'SUBSCRIPTION_REFUNDED';
+    const value = ((charge.paidCents ?? 0) / 100).toFixed(2);
+    const planNow = result.plan === 'FREE' ? 'Gratuito' : `${result.plan} até ${result.expiresAt?.toISOString().slice(0, 10)}`;
+    const detail = `${charge.plan}/${charge.cycle} ${value} · pagamento ${mp.id} · ${result.changed ? `plano agora: ${planNow}` : `plano atual não mudou (${planNow})`}`;
+    this.logger.warn(`Assinatura ${charge.id}: ${kind} (${detail})`);
+    await this.audit.log({ clinicId: charge.clinicId, userId: null, action, entity: 'SubscriptionCharge', entityId: charge.id });
+    await this.prisma.platformAuditLog.create({ data: { email: 'mercadopago', action, target: charge.clinic.name.slice(0, 120), detail } });
+    await this.alertAdmins(kind === 'charged_back' ? 'Contestação no cartão de uma assinatura' : 'Assinatura reembolsada', [
+      `Clínica: ${charge.clinic.name}`,
+      `Valor: R$ ${value.replace('.', ',')} (pagamento ${mp.id} no Mercado Pago)`,
+      result.changed ? `O período pago foi retirado. Plano agora: ${planNow}.` : `O plano atual não foi alterado (${planNow}), porque a clínica já trocou de plano depois desse pagamento.`,
+    ]);
+  }
+
+  /** Reembolso parcial: registra o valor devolvido (uma vez por valor) e avisa; o plano continua. */
+  private async partialRefund(mp: MpPayment, refundedCents: number): Promise<void> {
+    const charge = await this.prisma.subscriptionCharge.findUnique({ where: { mpPaymentId: String(mp.id) }, include: { clinic: { select: { name: true } } } });
+    if (!charge || charge.status !== 'PAID' || (charge.refundedCents ?? 0) >= refundedCents) return;
+    const { count } = await this.prisma.subscriptionCharge.updateMany({
+      where: { id: charge.id, status: 'PAID', OR: [{ refundedCents: null }, { refundedCents: { lt: refundedCents } }] },
+      data: { refundedCents, refundedAt: new Date(), refundKind: 'partial' },
+    });
+    if (count === 0) return;
+    const value = (refundedCents / 100).toFixed(2);
+    const detail = `${charge.plan}/${charge.cycle} devolvido ${value} de ${((charge.paidCents ?? 0) / 100).toFixed(2)} · pagamento ${mp.id} · plano mantido`;
+    await this.prisma.platformAuditLog.create({ data: { email: 'mercadopago', action: 'SUBSCRIPTION_PARTIAL_REFUND', target: charge.clinic.name.slice(0, 120), detail } });
+    await this.alertAdmins('Reembolso parcial de uma assinatura', [
+      `Clínica: ${charge.clinic.name}`,
+      `Devolvido: R$ ${value.replace('.', ',')} de R$ ${((charge.paidCents ?? 0) / 100).toFixed(2).replace('.', ',')} (pagamento ${mp.id})`,
+      'O plano foi mantido. Se quiser encurtar o período, ajuste a clínica no painel.',
+    ]);
+  }
+
+  private async alertAdmins(title: string, lines: string[]): Promise<void> {
+    if (!this.email.enabled) return;
+    for (const to of this.config.get('PLATFORM_ADMIN_EMAILS', { infer: true })) {
+      await this.email.send(subscriptionRefundMessage(to, title, lines)).catch(() => undefined);
+    }
   }
 }

@@ -198,8 +198,18 @@ export function SubscriptionPage() {
                 <span>
                   {PLAN_LABEL[h.plan]} {CYCLE_LABEL[h.cycle].toLowerCase()} · {BR_DATE(h.periodStart)} a {BR_DATE(h.periodEnd)}
                 </span>
-                <span className="text-slate-600">
+                <span className="flex flex-wrap items-center gap-2 text-slate-600">
                   {formatMoney(h.paidCents)} {h.method ? `· ${METHOD_LABEL[h.method]}` : ''} · pago em {BR_DATE(h.paidAt)}
+                  {h.status === 'REFUNDED' && h.refundedAt && (
+                    <Badge className="bg-amber-100 text-amber-800">
+                      {h.refundKind === 'charged_back' ? 'Contestado no cartão' : 'Reembolsado'} em {BR_DATE(h.refundedAt)}
+                    </Badge>
+                  )}
+                  {h.status === 'PAID' && h.refundedCents && h.refundedAt ? (
+                    <Badge className="bg-amber-100 text-amber-800">
+                      {formatMoney(h.refundedCents)} devolvido em {BR_DATE(h.refundedAt)}
+                    </Badge>
+                  ) : null}
                 </span>
               </li>
             ))}

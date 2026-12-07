@@ -23,6 +23,7 @@ interface FakePayment {
   status: string;
   external_reference: string;
   transaction_amount: number;
+  transaction_amount_refunded?: number;
   payment_type_id: string;
   fee_details: { amount: number }[];
 }
@@ -196,5 +197,60 @@ describe('assinatura e preços (e2e, Mercado Pago simulado)', () => {
     expect((await owner.get('/api/platform/overview').expect(200)).body.clinics).toBe(base.clinics);
     const audit = await owner.get('/api/platform/audit').expect(200);
     expect(audit.body.map((e: { action: string }) => e.action)).toEqual(expect.arrayContaining(['MARK_TEST', 'UNMARK_TEST', 'SUBSCRIPTION_PAID']));
+  });
+
+  it('reembolso parcial avisa e mantém o plano; total e contestação tiram o período pago', async () => {
+    const paid = await prisma.subscriptionCharge.findMany({ where: { clinicId, status: 'PAID' }, orderBy: { paidAt: 'asc' } });
+    expect(paid).toHaveLength(2);
+    const [monthly, annual] = paid;
+    const expiresBefore = new Date((await clinicAdmin.get('/api/billing').expect(200)).body.expiresAt);
+    const revenueBefore = (await owner.get('/api/platform/overview').expect(200)).body.subscriptions.total.cents;
+
+    // Parcial: R$ 10 devolvidos do anual, status continua approved. Aviso repetido não duplica.
+    const annualMp = mp.payments.get(annual.mpPaymentId!)!;
+    annualMp.transaction_amount_refunded = 10;
+    await notify(annualMp.id);
+    await notify(annualMp.id);
+    let status = (await clinicAdmin.get('/api/billing').expect(200)).body;
+    expect(status.plan).toBe('PROFESSIONAL');
+    expect(new Date(status.expiresAt).getTime()).toBe(expiresBefore.getTime());
+    expect(status.history.find((h: { id: string }) => h.id === annual.id)).toMatchObject({ status: 'PAID', refundedCents: 1000, refundKind: 'partial' });
+    expect(await prisma.platformAuditLog.count({ where: { action: 'SUBSCRIPTION_PARTIAL_REFUND', target: `Consultório ${unique}` } })).toBe(1);
+    // O faturamento do painel desconta o que foi devolvido.
+    expect((await owner.get('/api/platform/overview').expect(200)).body.subscriptions.total.cents).toBe(revenueBefore - 1000);
+
+    // Total do anual: sai a duração de 12 meses e sobra o mensal.
+    annualMp.status = 'refunded';
+    annualMp.transaction_amount_refunded = annualMp.transaction_amount;
+    await notify(annualMp.id);
+    await notify(annualMp.id); // repetido não tira outro período
+    status = (await clinicAdmin.get('/api/billing').expect(200)).body;
+    expect(status.plan).toBe('PROFESSIONAL');
+    const expected = expiresBefore.getTime() - (annual.periodEnd!.getTime() - annual.periodStart!.getTime());
+    expect(new Date(status.expiresAt).getTime()).toBe(expected);
+    expect(status.history.find((h: { id: string }) => h.id === annual.id)).toMatchObject({ status: 'REFUNDED', refundKind: 'refunded' });
+
+    // Contestação do mensal: não sobra período, volta ao Gratuito.
+    const monthlyMp = mp.payments.get(monthly.mpPaymentId!)!;
+    monthlyMp.status = 'charged_back';
+    await notify(monthlyMp.id);
+    status = (await clinicAdmin.get('/api/billing').expect(200)).body;
+    expect(status.plan).toBe('FREE');
+    expect(status.history.map((h: { status: string }) => h.status)).toEqual(['REFUNDED', 'REFUNDED']);
+    expect(status.history.find((h: { id: string }) => h.id === monthly.id).refundKind).toBe('charged_back');
+
+    const audit = ((await owner.get('/api/platform/audit').expect(200)).body as { action: string; detail: string; target: string }[]).filter(
+      (e) => e.target === `Consultório ${unique}`,
+    );
+    expect(audit.filter((e) => e.action === 'SUBSCRIPTION_REFUNDED')).toHaveLength(1);
+    expect(audit.find((e) => e.action === 'SUBSCRIPTION_CHARGEBACK')!.detail).toContain('plano agora: Gratuito');
+
+    // Pagamento devolvido que nunca ativou nada (cobrança pendente): ignorado.
+    await clinicAdmin.post('/api/billing/checkout').set(H).send({ plan: 'PROFESSIONAL', cycle: 'MONTHLY', method: 'PIX' }).expect(200);
+    const pref = mp.preferences.at(-1) as { external_reference: string };
+    const neverId = ++mpSeq;
+    mp.payments.set(String(neverId), { id: neverId, status: 'refunded', external_reference: pref.external_reference, transaction_amount: 25.16, payment_type_id: 'bank_transfer', fee_details: [] });
+    await notify(neverId);
+    expect((await clinicAdmin.get('/api/billing').expect(200)).body.plan).toBe('FREE');
   });
 });

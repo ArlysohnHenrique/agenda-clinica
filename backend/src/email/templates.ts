@@ -110,3 +110,13 @@ export function backupFailedMessage(to: string, reason: string, when: Date): Ema
     ]),
   };
 }
+
+/** Aviso aos administradores da plataforma: o Mercado Pago devolveu (ou o cliente contestou) uma assinatura. */
+export function subscriptionRefundMessage(to: string, title: string, lines: string[]): EmailMessage {
+  return {
+    to,
+    subject: `SensPsi: ${title.toLowerCase()}`,
+    text: `${lines.join('\n')}\n\nDetalhes no painel da plataforma → Auditoria.`,
+    html: layout(title, [...lines.map(escapeHtml), 'Detalhes no painel da plataforma → Auditoria.']),
+  };
+}

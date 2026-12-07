@@ -398,6 +398,8 @@ enum PaymentStatus {
   PENDING
   PAID
   CANCELED
+  // Devolvido ao cliente (reembolso ou contestação no cartão); hoje só nas assinaturas.
+  REFUNDED
 }
 
 /**
@@ -551,26 +553,31 @@ model PlatformPricing {
 
 // Cobrança de uma assinatura (Mercado Pago da plataforma). Paga: o plano da clínica é ativado ou estendido.
 model SubscriptionCharge {
-  id          String         @id @default(uuid()) @db.Uuid
-  clinicId    String         @db.Uuid
-  plan        Plan
-  cycle       BillingCycle
-  baseCents   Int
-  pixCents    Int
-  cardCents   Int
-  status      PaymentStatus  @default(PENDING)
-  method      PaymentMethod?
-  paidCents   Int?
-  feeCents    Int?
-  mpPaymentId String?        @unique @db.VarChar(40)
-  paidAt      DateTime?
+  id            String         @id @default(uuid()) @db.Uuid
+  clinicId      String         @db.Uuid
+  plan          Plan
+  cycle         BillingCycle
+  baseCents     Int
+  pixCents      Int
+  cardCents     Int
+  status        PaymentStatus  @default(PENDING)
+  method        PaymentMethod?
+  paidCents     Int?
+  feeCents      Int?
+  mpPaymentId   String?        @unique @db.VarChar(40)
+  paidAt        DateTime?
   // Período liberado pelo pagamento
-  periodStart DateTime?
-  periodEnd   DateTime?
-  createdById String?        @db.Uuid
-  expiresAt   DateTime
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  periodStart   DateTime?
+  periodEnd     DateTime?
+  // Devolução avisada pelo Mercado Pago: total (REFUNDED) tira o período liberado; parcial só registra e avisa.
+  refundedCents Int?
+  refundedAt    DateTime?
+  // refunded (reembolso) ou charged_back (contestação no cartão)
+  refundKind    String?        @db.VarChar(20)
+  createdById   String?        @db.Uuid
+  expiresAt     DateTime
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 

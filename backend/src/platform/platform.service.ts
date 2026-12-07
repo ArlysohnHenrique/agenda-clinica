@@ -282,8 +282,8 @@ export class PlatformService {
       this.prisma.clinic.count({ where: { ...realClinic, onlineBookingEnabled: true } }),
       this.prisma.clinic.count({ where: { ...realClinic, remindersEnabled: true } }),
       this.prisma.clinic.findMany({ where: { ...realClinic, createdAt: { gte: yearAgo } }, select: { createdAt: true } }),
-      this.prisma.subscriptionCharge.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID', paidAt: { gte: since30 } }, _sum: { paidCents: true }, _count: true }),
-      this.prisma.subscriptionCharge.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID' }, _sum: { paidCents: true }, _count: true }),
+      this.prisma.subscriptionCharge.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID', paidAt: { gte: since30 } }, _sum: { paidCents: true, refundedCents: true }, _count: true }),
+      this.prisma.subscriptionCharge.aggregate({ where: { clinicId: { notIn: demoClinicIds }, status: 'PAID' }, _sum: { paidCents: true, refundedCents: true }, _count: true }),
     ]);
     // Plano que vale agora (pago e vencido conta como Gratuito)
     const planCount = (plan: Plan) => plans.filter((c) => effectivePlan(c) === plan).length;
@@ -313,8 +313,9 @@ export class PlatformService {
       plans: PLANS.map((plan) => ({ plan, clinics: planCount(plan) })),
       subscriptions: {
         active: plans.filter((c) => effectivePlan(c) !== 'FREE').length,
-        last30: { count: subs30._count, cents: subs30._sum.paidCents ?? 0 },
-        total: { count: subsTotal._count, cents: subsTotal._sum.paidCents ?? 0 },
+        // Reembolsadas por inteiro saem (status REFUNDED); devoluções parciais são descontadas.
+        last30: { count: subs30._count, cents: (subs30._sum.paidCents ?? 0) - (subs30._sum.refundedCents ?? 0) },
+        total: { count: subsTotal._count, cents: (subsTotal._sum.paidCents ?? 0) - (subsTotal._sum.refundedCents ?? 0) },
       },
       plansExpiringIn7Days: expiring,
       payments: {

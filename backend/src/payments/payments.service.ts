@@ -400,7 +400,8 @@ export class PaymentsService {
       startsAt: appointment?.startsAt.toISOString() ?? null,
       sessions: payment.items.map((i) => i.appointment.startsAt.toISOString()).sort(),
       timezone: clinic.timezone,
-      status: expired ? 'EXPIRED' : payment.status,
+      // REFUNDED hoje só existe nas assinaturas; se um dia aparecer aqui, a página mostra como cancelada.
+      status: expired ? 'EXPIRED' : payment.status === 'REFUNDED' ? 'CANCELED' : payment.status,
       pixCents: payment.pixCents,
       cardCents: payment.cardCents,
       passFees: clinic.paymentsPassFees,

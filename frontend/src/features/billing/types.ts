@@ -15,11 +15,17 @@ export interface BillingStatus {
     id: string;
     plan: Plan;
     cycle: BillingCycle;
+    /** REFUNDED = devolvido ao cliente (reembolso total ou contestação no cartão). */
+    status: 'PAID' | 'REFUNDED';
     paidCents: number;
     method: PaymentMethod | null;
     paidAt: string;
     periodStart: string;
     periodEnd: string;
+    refundedCents: number | null;
+    refundedAt: string | null;
+    /** refunded, charged_back ou partial */
+    refundKind: string | null;
   }[];
   trialEndsAt: string | null;
   /** O teste grátis acabou sem assinatura (data do fim). */
