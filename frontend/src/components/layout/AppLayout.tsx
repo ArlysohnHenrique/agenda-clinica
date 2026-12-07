@@ -1,8 +1,9 @@
 import { clsx } from 'clsx';
-import { LogOut, Menu, Search, Stethoscope, X } from 'lucide-react';
+import { LogOut, Menu, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
+import { BrandIcon } from '@/components/brand/Brand';
 import { Avatar } from '@/components/ui/misc';
 import { PlanNotices } from '@/features/billing/PlanNotices';
 import { ROLE_LABEL } from '@/lib/format';
@@ -29,12 +30,10 @@ export function AppLayout() {
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-5 pb-5 pt-6">
-        <div className="side-logo grid size-10 shrink-0 place-items-center rounded-xl text-white">
-          <Stethoscope className="size-5" />
-        </div>
+        <BrandIcon className="size-10" />
         <div className="min-w-0">
           <p className="side-strong truncate text-[14.5px] font-bold tracking-tight">{user.clinic.name}</p>
-          <p className="side-muted text-xs">Gestão do consultório</p>
+          <p className="side-muted text-xs">SensPsi</p>
         </div>
       </div>
 

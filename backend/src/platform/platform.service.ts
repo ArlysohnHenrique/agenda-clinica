@@ -70,7 +70,7 @@ export class PlatformService {
       where: { id: actor.user.id },
       data: { totpSecretEnc: encryptText(secret, this.totpKey), totpLastStep: null },
     });
-    return { secret, uri: totpUri(secret, actor.email, 'Agenda Clínica') };
+    return { secret, uri: totpUri(secret, actor.email, 'SensPsi') };
   }
 
   async enableTotp(actor: Actor, code: string) {

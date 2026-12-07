@@ -151,7 +151,7 @@ export class BillingService {
     const planName = plan === 'PROFESSIONAL' ? 'Profissional' : 'Clínica';
     try {
       const url = await createPreference(this.fetchFn, token, {
-        title: `Agenda Clínica - plano ${planName} ${cycle === 'ANNUAL' ? 'anual' : 'mensal'} (${clinic.name})`.slice(0, 250),
+        title: `SensPsi - plano ${planName} ${cycle === 'ANNUAL' ? 'anual' : 'mensal'} (${clinic.name})`.slice(0, 250),
         amountCents: method === 'PIX' ? charge.pixCents : charge.cardCents,
         method,
         externalReference: charge.id,

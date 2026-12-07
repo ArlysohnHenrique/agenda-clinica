@@ -14,7 +14,6 @@ import {
   PlayCircle,
   Plus,
   ShieldCheck,
-  Stethoscope,
   UserCheck,
   UsersRound,
   Video,
@@ -23,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { BrandIcon, BrandName } from '@/components/brand/Brand';
 import { PricingSection } from '@/features/landing/PricingSection';
 import { DashboardPreview, FEATURE_PREVIEWS } from '@/features/landing/previews';
 import { Reveal } from '@/features/landing/Reveal';
@@ -155,14 +155,9 @@ export function LandingPage() {
 
 function Brand({ small }: { small?: boolean }) {
   return (
-    <Link to="/conheca" className="flex items-center gap-2.5 text-[17px] font-extrabold text-slate-900">
-      <span
-        className={clsx('grid place-items-center text-white shadow-[0_8px_18px_-8px_var(--color-brand-600)]', small ? 'size-8 rounded-[10px]' : 'size-[38px] rounded-xl')}
-        style={GRADIENT}
-      >
-        <Stethoscope className={small ? 'size-[17px]' : 'size-5'} />
-      </span>
-      Clínica
+    <Link to="/conheca" className={clsx('flex items-center gap-2.5', small ? 'text-[17px]' : 'text-[19px]')}>
+      <BrandIcon className={clsx('shadow-[0_8px_18px_-8px_rgba(18,77,85,0.7)]', small ? 'size-8' : 'size-[38px]')} />
+      <BrandName />
     </Link>
   );
 }

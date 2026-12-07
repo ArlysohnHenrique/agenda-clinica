@@ -88,7 +88,7 @@ describe('confirmação de e-mail no cadastro (e2e)', () => {
     const res = await register(emailA, 'Clínica Intrusa').expect(202);
     expect(res.body).toEqual({ pending: true });
     expect(await prisma.clinic.count()).toBe(before);
-    expect(outbox.at(-1)).toMatchObject({ to: emailA, subject: 'Você já tem uma conta na Agenda Clínica' });
+    expect(outbox.at(-1)).toMatchObject({ to: emailA, subject: 'Você já tem uma conta no SensPsi' });
     expect(outbox.at(-1)?.text).not.toContain('token=');
   });
 

@@ -7,12 +7,13 @@ function escapeHtml(value: string): string {
 function layout(title: string, paragraphs: string[], button?: { label: string; url: string }): string {
   const body = paragraphs.map((p) => `<p style="margin:0 0 16px;line-height:1.5">${p}</p>`).join('');
   const cta = button
-    ? `<p style="margin:24px 0"><a href="${escapeHtml(button.url)}" style="background:#4f46e5;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600">${escapeHtml(button.label)}</a></p>`
+    ? `<p style="margin:24px 0"><a href="${escapeHtml(button.url)}" style="background:#124d55;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600">${escapeHtml(button.label)}</a></p>`
     : '';
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#f8fafc;font-family:Arial,sans-serif;color:#0f172a">
 <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:32px">
+<p style="margin:0 0 20px;font-size:20px;font-weight:800;letter-spacing:-0.3px"><span style="color:#124d55">Sens</span><span style="color:#23262b">Psi</span></p>
 <h1 style="font-size:20px;margin:0 0 16px">${escapeHtml(title)}</h1>${body}${cta}
-<p style="margin:24px 0 0;font-size:12px;color:#64748b">Agenda Clínica. Se você não pediu este e-mail, pode ignorá-lo.</p>
+<p style="margin:24px 0 0;font-size:12px;color:#64748b">SensPsi · Gestão de consultórios de psicologia. Se você não pediu este e-mail, pode ignorá-lo.</p>
 </div></body></html>`;
 }
 
@@ -21,10 +22,10 @@ export function verifyEmailMessage(to: string, name: string, url: string): Email
   return {
     to,
     subject: 'Confirme seu e-mail para ativar sua clínica',
-    text: `Olá, ${name}!\n\nPara ativar sua conta na Agenda Clínica, abra o link abaixo (vale 24 horas):\n\n${url}\n\nSe você não criou uma conta, ignore este e-mail.`,
+    text: `Olá, ${name}!\n\nPara ativar sua conta no SensPsi, abra o link abaixo (vale 24 horas):\n\n${url}\n\nSe você não criou uma conta, ignore este e-mail.`,
     html: layout(
       'Confirme seu e-mail',
-      [`Olá, ${escapeHtml(name)}!`, 'Para ativar sua conta na Agenda Clínica, clique no botão abaixo. O link vale 24 horas.'],
+      [`Olá, ${escapeHtml(name)}!`, 'Para ativar sua conta no SensPsi, clique no botão abaixo. O link vale 24 horas.'],
       { label: 'Confirmar e-mail', url },
     ),
   };
@@ -34,11 +35,11 @@ export function verifyEmailMessage(to: string, name: string, url: string): Email
 export function accountExistsMessage(to: string, loginUrl: string): EmailMessage {
   return {
     to,
-    subject: 'Você já tem uma conta na Agenda Clínica',
-    text: `Alguém tentou criar uma conta na Agenda Clínica com este e-mail, mas ele já está cadastrado.\n\nSe foi você, entre pelo link: ${loginUrl}\n\nSe não foi você, ignore este e-mail. Nenhuma conta nova foi criada.`,
+    subject: 'Você já tem uma conta no SensPsi',
+    text: `Alguém tentou criar uma conta no SensPsi com este e-mail, mas ele já está cadastrado.\n\nSe foi você, entre pelo link: ${loginUrl}\n\nSe não foi você, ignore este e-mail. Nenhuma conta nova foi criada.`,
     html: layout(
       'Você já tem uma conta',
-      ['Alguém tentou criar uma conta na Agenda Clínica com este e-mail, mas ele já está cadastrado.', 'Se não foi você, ignore este e-mail. Nenhuma conta nova foi criada.'],
+      ['Alguém tentou criar uma conta no SensPsi com este e-mail, mas ele já está cadastrado.', 'Se não foi você, ignore este e-mail. Nenhuma conta nova foi criada.'],
       { label: 'Entrar na minha conta', url: loginUrl },
     ),
   };
@@ -49,12 +50,12 @@ export function resetPasswordMessage(to: string, name: string, url: string): Ema
   return {
     to,
     subject: 'Redefinir sua senha',
-    text: `Olá, ${name}!\n\nRecebemos um pedido para redefinir a senha da sua conta na Agenda Clínica. Para criar uma senha nova, abra o link abaixo (vale 1 hora e só pode ser usado uma vez):\n\n${url}\n\nSe você não pediu, ignore este e-mail: sua senha continua a mesma.`,
+    text: `Olá, ${name}!\n\nRecebemos um pedido para redefinir a senha da sua conta no SensPsi. Para criar uma senha nova, abra o link abaixo (vale 1 hora e só pode ser usado uma vez):\n\n${url}\n\nSe você não pediu, ignore este e-mail: sua senha continua a mesma.`,
     html: layout(
       'Redefinir sua senha',
       [
         `Olá, ${escapeHtml(name)}!`,
-        'Recebemos um pedido para redefinir a senha da sua conta na Agenda Clínica. O link abaixo vale 1 hora e só pode ser usado uma vez.',
+        'Recebemos um pedido para redefinir a senha da sua conta no SensPsi. O link abaixo vale 1 hora e só pode ser usado uma vez.',
         'Se você não pediu, ignore este e-mail: sua senha continua a mesma.',
       ],
       { label: 'Criar senha nova', url },
@@ -67,12 +68,12 @@ export function passwordChangedMessage(to: string, name: string, forgotUrl: stri
   return {
     to,
     subject: 'Sua senha foi alterada',
-    text: `Olá, ${name}!\n\nA senha da sua conta na Agenda Clínica acabou de ser alterada e todas as sessões abertas foram encerradas.\n\nSe não foi você, peça uma senha nova agora: ${forgotUrl}`,
+    text: `Olá, ${name}!\n\nA senha da sua conta no SensPsi acabou de ser alterada e todas as sessões abertas foram encerradas.\n\nSe não foi você, peça uma senha nova agora: ${forgotUrl}`,
     html: layout(
       'Sua senha foi alterada',
       [
         `Olá, ${escapeHtml(name)}!`,
-        'A senha da sua conta na Agenda Clínica acabou de ser alterada e todas as sessões abertas foram encerradas.',
+        'A senha da sua conta no SensPsi acabou de ser alterada e todas as sessões abertas foram encerradas.',
         'Se não foi você, peça uma senha nova agora mesmo.',
       ],
       { label: 'Pedir senha nova', url: forgotUrl },

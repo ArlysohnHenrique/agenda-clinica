@@ -1,6 +1,7 @@
-import { ArrowLeft, CalendarCheck, FileText, KeyRound, Lock, MessageCircle, ShieldCheck, Stethoscope, UsersRound, Wallet } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, FileText, KeyRound, Lock, MessageCircle, ShieldCheck, UsersRound, Wallet } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { BrandIcon, BrandName } from '@/components/brand/Brand';
 import { usePublicPricing } from '@/lib/queries';
 import { usePublicTheme } from '@/lib/usePublicTheme';
 
@@ -40,11 +41,9 @@ export function AuthShell({
         <div className="pointer-events-none absolute -right-[260px] -top-[200px] size-[640px] rounded-full bg-[radial-gradient(circle,rgba(95,143,117,0.4),transparent_62%)]" />
         <div className="pointer-events-none absolute -bottom-[220px] -left-[200px] size-[480px] rounded-full bg-[radial-gradient(circle,rgba(201,139,107,0.22),transparent_62%)]" />
 
-        <Link to="/conheca" className="relative flex items-center gap-2.5 text-[17px] font-extrabold text-white">
-          <span className="grid size-[38px] place-items-center rounded-xl" style={{ background: 'var(--accent-grad)' }}>
-            <Stethoscope className="size-5" />
-          </span>
-          Clínica
+        <Link to="/conheca" className="relative flex items-center gap-2.5 text-[19px]">
+          <BrandIcon className="size-[38px] ring-1 ring-white/15" />
+          <BrandName light />
         </Link>
 
         <div className="relative mt-auto max-w-[480px]">

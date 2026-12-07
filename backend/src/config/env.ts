@@ -55,7 +55,7 @@ export const envSchema = z.object({
   BREVO_API_KEY: optionalString,
   // Remetente (na Brevo, precisa ser um remetente confirmado no painel).
   EMAIL_FROM: optionalString,
-  EMAIL_FROM_NAME: z.string().default('Agenda Clínica'),
+  EMAIL_FROM_NAME: z.string().default('SensPsi'),
 
   // Cabeçalho com o IP do visitante, preenchido pela hospedagem (Railway: x-real-ip). Sem ele, usa X-Forwarded-For.
   // Só defina com um cabeçalho que a hospedagem sobrescreve (senão o visitante escolhe o próprio IP).

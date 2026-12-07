@@ -73,7 +73,7 @@ function UnlockForm() {
     <form onSubmit={submit} className="mt-8 space-y-4">
       <p className="flex items-start gap-2 text-sm text-slate-600">
         <KeyRound className="mt-0.5 size-4 shrink-0 text-brand-600" />
-        Abra o app autenticador no celular e digite o código de "Agenda Clínica".
+        Abra o app autenticador no celular e digite o código de "SensPsi" (ou "Agenda Clínica", se você configurou antes da mudança de nome).
       </p>
       <CodeField value={code} onChange={setCode} />
       <Button type="submit" className="w-full" loading={mutation.isPending} disabled={code.length !== 6}>
