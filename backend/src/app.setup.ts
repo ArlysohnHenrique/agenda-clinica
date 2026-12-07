@@ -1,11 +1,12 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { json, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import { LANDING_PATHS, withLandingContent } from './common/landing-html';
 import { trustedClientIp } from './common/client-ip';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { Env } from './config/env';
@@ -78,10 +79,17 @@ function serveFrontend(app: NestExpressApplication, staticDir: string | undefine
     },
   });
 
+  let landingHtml: string | undefined;
   // Rotas do React (/agenda, /agendar/demo...): devolve o index.html. A API (/api) segue para o Nest.
   app.use((req: Request, res: Response, next: NextFunction) => {
     if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api') || extname(req.path)) return next();
     res.setHeader('Cache-Control', 'no-cache');
+    // Página inicial: já vem com o conteúdo escrito, para robôs sem JavaScript (ver landing-html.ts).
+    if (LANDING_PATHS.has(req.path)) {
+      landingHtml ??= withLandingContent(readFileSync(indexHtml, 'utf8'));
+      res.type('html').send(landingHtml);
+      return;
+    }
     res.sendFile(indexHtml);
   });
   Logger.log(`Servindo o site a partir de ${root}`, 'Frontend');
