@@ -39,3 +39,13 @@ describe('criptografia do prontuário (AES-256-GCM)', () => {
     expect(sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
 });
+
+describe('decryptText: tag de autenticação', () => {
+  it('recusa tag cortada (menos de 16 bytes)', () => {
+    const key = Buffer.alloc(32, 7);
+    const [v, iv, tag, data] = encryptText('segredo', key).split('.');
+    const short = Buffer.from(tag, 'base64url').subarray(0, 4).toString('base64url');
+    expect(() => decryptText([v, iv, short, data].join('.'), key)).toThrow();
+    expect(decryptText([v, iv, tag, data].join('.'), key)).toBe('segredo');
+  });
+});

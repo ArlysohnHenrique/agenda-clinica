@@ -7,6 +7,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
  */
 const VERSION = 'v1';
 const IV_BYTES = 12;
+const TAG_BYTES = 16;
 
 export function encryptText(plain: string, key: Buffer): string {
   assertKey(key);
@@ -23,8 +24,11 @@ export function decryptText(payload: string, key: Buffer): string {
   if (version !== VERSION || !iv || !tag || data === undefined) {
     throw new Error('Formato de dado criptografado desconhecido');
   }
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+  const tagBytes = Buffer.from(tag, 'base64url');
+  // Tag sempre de 16 bytes: o GCM aceitaria uma tag cortada, que é bem mais fácil de forjar.
+  if (tagBytes.length !== TAG_BYTES) throw new Error('Formato de dado criptografado desconhecido');
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'), { authTagLength: TAG_BYTES });
+  decipher.setAuthTag(tagBytes);
   return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
 }
 

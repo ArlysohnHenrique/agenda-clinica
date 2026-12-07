@@ -158,7 +158,7 @@ export class BillingService {
         notificationUrl: `${this.config.get('PUBLIC_API_URL', { infer: true })}/public/billing/mercadopago`,
         backUrl: `${this.config.get('FRONTEND_URL', { infer: true })}/assinatura`,
         expiresAt: charge.expiresAt,
-        statementDescriptor: 'AGENDACLINICA',
+        statementDescriptor: 'SENSPSI',
       });
       await this.audit.log({ clinicId: actor.clinicId, userId: actor.id, action: 'SUBSCRIPTION_CHECKOUT', entity: 'SubscriptionCharge', entityId: charge.id });
       return { url };

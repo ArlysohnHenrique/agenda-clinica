@@ -135,7 +135,7 @@ describe('assinatura e preços (e2e, Mercado Pago simulado)', () => {
     const pref = mp.preferences.at(-1) as { items: { unit_price: number }[]; external_reference: string; notification_url: string; statement_descriptor: string };
     expect(pref.items[0].unit_price).toBe(25.16);
     expect(pref.notification_url).toContain('/public/billing/mercadopago');
-    expect(pref.statement_descriptor).toBe('AGENDACLINICA');
+    expect(pref.statement_descriptor).toBe('SENSPSI');
 
     // Aviso de pagamento ainda pendente: nada muda.
     const pendingId = ++mpSeq;
