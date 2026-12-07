@@ -364,7 +364,7 @@ describe('WhatsApp embutido (e2e)', () => {
     const res = await server()
       .post(`/api/public/booking/${slug}/appointments`)
       .set(H)
-      .send({ professionalId: adminId, startsAt: slots[0], minutes: 60, name: 'Joana Site', cpf: makeCpf(77), phone: '11966661234', consent: true })
+      .send({ professionalId: adminId, startsAt: slots[0], minutes: 60, name: 'Joana Site', cpf: makeCpf(77), phone: '11966661234', consent: true, birthDate: '1990-05-20' })
       .expect(201);
     // O paciente não recebe mais o WhatsApp do profissional para avisar por conta própria.
     expect(res.body).not.toHaveProperty('professionalWhatsapp');

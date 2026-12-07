@@ -37,6 +37,26 @@ export class CpfConstraint implements ValidatorConstraintInterface {
   }
 }
 
+/** Data de nascimento AAAA-MM-DD que existe no calendário, não está no futuro e é de no máximo 120 anos atrás. */
+export function isValidBirthDate(value: unknown, today = new Date()): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return false;
+  const todayYmd = today.toISOString().slice(0, 10);
+  return value <= todayYmd && y >= today.getUTCFullYear() - 120;
+}
+
+@ValidatorConstraint({ name: 'birthDate' })
+export class BirthDateConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return isValidBirthDate(value);
+  }
+  defaultMessage(): string {
+    return 'Informe uma data de nascimento válida';
+  }
+}
+
 export class CreatePatientDto {
   @Trim()
   @IsString()

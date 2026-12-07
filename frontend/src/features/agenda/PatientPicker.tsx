@@ -12,6 +12,8 @@ export interface PickedPatient {
   /** Valor da sessão e forma de cobrança do paciente (só ao escolher na lista). */
   sessionPriceCents?: number | null;
   billingMode?: BillingMode;
+  /** Data de nascimento (só ao escolher na lista): sem ela, a agenda avisa. */
+  birthDate?: string | null;
 }
 
 interface Props {
@@ -72,7 +74,7 @@ export function PatientPicker({ value, onChange, error }: Props) {
                 type="button"
                 role="option"
                 aria-selected={false}
-                onClick={() => onChange({ id: patient.id, name: patient.name, sessionPriceCents: patient.sessionPriceCents, billingMode: patient.billingMode })}
+                onClick={() => onChange({ id: patient.id, name: patient.name, sessionPriceCents: patient.sessionPriceCents, billingMode: patient.billingMode, birthDate: patient.birthDate })}
                 className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm hover:bg-slate-50"
               >
                 <span className="font-medium text-slate-800">{patient.name}</span>

@@ -42,7 +42,7 @@ describe('agendamento online (e2e)', () => {
     server()
       .post(`/api/public/booking/${SLUG}/appointments`)
       .set(H)
-      .send({ professionalId, startsAt, name: 'Maria Agendada', cpf: CPF_MARIA, phone, consent: true, minutes: 60, ...extra });
+      .send({ professionalId, startsAt, name: 'Maria Agendada', cpf: CPF_MARIA, phone, consent: true, birthDate: '1990-05-20', minutes: 60, ...extra });
 
   beforeAll(async () => {
     const { AppModule } = await import('../src/app.module');
@@ -96,6 +96,8 @@ describe('agendamento online (e2e)', () => {
     // Volta para a lista, para o novo atendimento aparecer.
     expect(after.archivedAt).toBeNull();
     expect(after.cpf).toBe(CPF_MARIA);
+    // O cadastro não tinha data de nascimento: recebe a informada no site.
+    expect(after.birthDate).toEqual(new Date('1990-05-20'));
     expect(await prisma.patient.count({ where: { clinicId, phone: PHONE } })).toBe(1);
 
     // Sem pagar agora: o atendimento de 1 hora entra com o valor de 1 hora ("A receber") e sem cobrança.
@@ -107,18 +109,19 @@ describe('agendamento online (e2e)', () => {
   });
 
   it('CPF já cadastrado: agenda para esse paciente sem mostrar nem mudar o cadastro, e avisa a clínica das diferenças', async () => {
-    const carlos = await prisma.patient.create({ data: { clinicId, name: 'Carlos Cadastro', cpf: CPF_CARLOS, phone: '11911112222', consentAt: new Date() } });
+    const carlos = await prisma.patient.create({ data: { clinicId, name: 'Carlos Cadastro', cpf: CPF_CARLOS, phone: '11911112222', birthDate: new Date('1985-01-10'), consentAt: new Date() } });
 
     const res = await book(slots[5], '11933334444', { cpf: CPF_CARLOS, name: 'Outro Nome' }).expect(201);
     // A resposta pública não traz nada do cadastro.
     expect(JSON.stringify(res.body)).not.toMatch(/Carlos|11911112222/);
 
     const after = await prisma.patient.findUniqueOrThrow({ where: { id: carlos.id } });
-    expect(after).toMatchObject({ name: 'Carlos Cadastro', phone: '11911112222' });
+    expect(after).toMatchObject({ name: 'Carlos Cadastro', phone: '11911112222', birthDate: new Date('1985-01-10') });
     expect(await prisma.patient.count({ where: { clinicId, cpf: CPF_CARLOS } })).toBe(1);
     const appointment = await prisma.appointment.findFirstOrThrow({ where: { patientId: carlos.id } });
     expect(appointment.notes).toContain('Nome informado: "Outro Nome" (no cadastro: "Carlos Cadastro")');
     expect(appointment.notes).toContain('Telefone informado: 11933334444 (no cadastro: 11911112222)');
+    expect(appointment.notes).toContain('Nascimento informado: 20/05/1990 (no cadastro: 10/01/1985)');
   });
 
   it('com valores definidos, o paciente precisa escolher a duração (30 min ou 1 hora)', async () => {
@@ -164,6 +167,7 @@ describe('agendamento online (e2e)', () => {
     expect(page.body).toMatchObject({ status: 'PENDING', pixCents: 5000, cardCents: 5000, patientFirstName: 'Joana' });
     const joana = await prisma.patient.findFirstOrThrow({ where: { clinicId, cpf: CPF_JOANA }, include: { appointments: true } });
     expect(joana.appointments[0].notes).toContain('Telefone igual ao de: Maria Agendada');
+    expect(joana.birthDate).toEqual(new Date('1990-05-20'));
   });
 
   it('o mesmo telefone não acumula mais de 3 agendamentos em aberto', async () => {

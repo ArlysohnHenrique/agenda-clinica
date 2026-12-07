@@ -1,7 +1,7 @@
 import { Equals, IsBoolean, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Validate } from 'class-validator';
 import { Type } from 'class-transformer';
 import { NormalizeEmail, OnlyDigits, Trim } from '../common/validation';
-import { CpfConstraint } from '../patients/patients.dto';
+import { BirthDateConstraint, CpfConstraint } from '../patients/patients.dto';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -43,6 +43,10 @@ export class CreateBookingDto {
   @OnlyDigits()
   @Length(10, 13, { message: 'Telefone inválido' })
   phone: string;
+
+  /** AAAA-MM-DD, obrigatória: usada na mensagem de aniversário. */
+  @Validate(BirthDateConstraint)
+  birthDate: string;
 
   @IsOptional()
   @NormalizeEmail()

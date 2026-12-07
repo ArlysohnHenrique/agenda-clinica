@@ -125,7 +125,7 @@ describe('limites dos planos (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post(`/api/public/booking/${SLUG}/appointments`)
       .set(H)
-      .send({ professionalId: adminId, startsAt: slots[0], name: 'Novo Paciente', cpf: makeCpf(11), phone: '11955550000', consent: true, minutes: 60 })
+      .send({ professionalId: adminId, startsAt: slots[0], name: 'Novo Paciente', cpf: makeCpf(11), phone: '11955550000', consent: true, birthDate: '1990-05-20', minutes: 60 })
       .expect(403);
     expect(res.body.message).toContain('não está recebendo novos pacientes');
     expect(await prisma.patient.count({ where: { clinicId, name: 'Novo Paciente' } })).toBe(0);

@@ -46,7 +46,7 @@ describe('agenda online completa (e2e)', () => {
     server()
       .post(`/api/public/booking/${SLUG}/appointments`)
       .set(H)
-      .send({ professionalId, startsAt, name: `Paciente Site ${seed}`, cpf: makeCpf(seed + 500), phone: `1196666${String(1000 + seed)}`, consent: true, ...extra });
+      .send({ professionalId, startsAt, name: `Paciente Site ${seed}`, cpf: makeCpf(seed + 500), phone: `1196666${String(1000 + seed)}`, consent: true, birthDate: '1990-05-20', ...extra });
   async function newPatient(name: string): Promise<string> {
     const res = await admin.post('/api/patients').set(H).send({ name, phone: '11987654321', consent: true }).expect(201);
     return res.body.id as string;

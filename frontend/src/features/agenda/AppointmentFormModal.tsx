@@ -140,6 +140,8 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
   const [paymentStep, setPaymentStep] = useState<FormData | null>(null);
   // Paciente de mensalidade ou pacote: a sessão não é cobrada sozinha.
   const [pickedBilling, setPickedBilling] = useState<BillingMode | null>(editing?.patient.billingMode ?? null);
+  // Paciente escolhido na lista sem data de nascimento: só avisa, não impede de agendar.
+  const [missingBirthDate, setMissingBirthDate] = useState(false);
 
   const [repeat, frequency, count, date, time, duration, selectedProfessionalId] = watch(['repeat', 'frequency', 'count', 'date', 'time', 'duration', 'professionalId']);
 
@@ -262,6 +264,7 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
               onChange={(picked) => {
                 field.onChange(picked);
                 setPickedBilling(picked?.billingMode ?? null);
+                setMissingBirthDate(picked?.birthDate === null);
                 // O valor da sessão do paciente preenche o campo (se ainda estiver vazio).
                 if (picked?.sessionPriceCents && !getValues('price')) setValue('price', centsToInput(picked.sessionPriceCents));
               }}
@@ -269,6 +272,11 @@ function AppointmentForm({ state, onDone }: { state: Exclude<AppointmentModalSta
             />
           )}
         />
+        {missingBirthDate && (
+          <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
+            Paciente sem data de nascimento: não vai receber a mensagem de aniversário. Complete no cadastro do paciente.
+          </p>
+        )}
 
         {isProfessional ? (
           // Profissional agenda apenas para si: o valor já vem preenchido no formulário.

@@ -266,7 +266,8 @@ export class BookingService {
    */
   private async findOrCreatePatient(tx: Tx, clinicId: string, dto: CreateBookingDto): Promise<{ patientId: string; warnings: string[] }> {
     const warnings: string[] = [];
-    const select = { id: true, name: true, phone: true, archivedAt: true, consentAt: true } as const;
+    const select = { id: true, name: true, phone: true, birthDate: true, archivedAt: true, consentAt: true } as const;
+    const birthDate = new Date(`${dto.birthDate}T00:00:00Z`);
 
     // 1) CPF já cadastrado. 2) Cadastro antigo sem CPF com o mesmo nome e telefone: recebe o CPF informado.
     let existing = await tx.patient.findFirst({ where: { clinicId, cpf: dto.cpf, anonymizedAt: null }, select });
@@ -284,9 +285,17 @@ export class BookingService {
     if (existing) {
       if (normalizeName(existing.name) !== normalizeName(dto.name)) warnings.push(`Nome informado: "${dto.name}" (no cadastro: "${existing.name}").`);
       if (existing.phone !== dto.phone) warnings.push(`Telefone informado: ${dto.phone} (no cadastro: ${existing.phone ?? 'nenhum'}).`);
+      // Data de nascimento: completa o cadastro que não tinha; se já tinha outra, só avisa (não muda o cadastro).
+      const recorded = existing.birthDate?.toISOString().slice(0, 10);
+      if (recorded && recorded !== dto.birthDate) {
+        warnings.push(`Nascimento informado: ${formatYmd(dto.birthDate)} (no cadastro: ${formatYmd(recorded)}).`);
+      }
       // Só volta à lista se estava arquivado, para o novo atendimento aparecer.
-      if (existing.archivedAt || !existing.consentAt) {
-        await tx.patient.update({ where: { id: existing.id }, data: { archivedAt: null, consentAt: existing.consentAt ?? new Date() } });
+      if (existing.archivedAt || !existing.consentAt || !recorded) {
+        await tx.patient.update({
+          where: { id: existing.id },
+          data: { archivedAt: null, consentAt: existing.consentAt ?? new Date(), ...(!recorded && { birthDate }) },
+        });
       }
       return { patientId: existing.id, warnings };
     }
@@ -303,6 +312,7 @@ export class BookingService {
         cpf: dto.cpf,
         phone: dto.phone,
         email: dto.email ?? null,
+        birthDate,
         consentAt: new Date(),
         whatsappOptIn: dto.whatsappOptIn ?? false,
       },
@@ -310,6 +320,12 @@ export class BookingService {
     });
     return { patientId: created.id, warnings };
   }
+}
+
+/** "2026-12-07" → "07/12/2026". */
+function formatYmd(ymd: string): string {
+  const [y, m, d] = ymd.split('-');
+  return `${d}/${m}/${y}`;
 }
 
 /** "  joão  da SILVA " → "joao da silva", para comparar nomes sem acento, caixa ou espaços extras. */

@@ -17,6 +17,19 @@ import type { BookingConfirmation, DurationOption, PublicClinic } from '@/types'
 
 const DAYS_SHOWN = 21;
 
+/** AAAA-AA-DD de hoje no fuso de quem está agendando. */
+const todayLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+
+/** Data real, até hoje e de no máximo 120 anos atrás (o servidor confere de novo). */
+function isValidBirthDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return false;
+  const today = todayLocal();
+  return value <= today && y >= Number(today.slice(0, 4)) - 120;
+}
+
 const durationLabel = (minutes: number) => (minutes === 60 ? '1 hora' : `${minutes} minutos`);
 
 const schema = z.object({
@@ -27,6 +40,7 @@ const schema = z.object({
     .trim()
     .refine((v) => /^\d{10,11}$/.test(v.replace(/\D/g, '')), 'Informe o celular com DDD'),
   email: z.string().trim().refine((v) => v === '' || z.string().email().safeParse(v).success, 'E-mail inválido'),
+  birthDate: z.string().refine(isValidBirthDate, 'Informe sua data de nascimento'),
   consent: z.literal(true, { errorMap: () => ({ message: 'É preciso aceitar para agendar' }) }),
   whatsappOptIn: z.boolean(),
   website: z.string(),
@@ -271,7 +285,7 @@ function BookingForm({
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', cpf: '', phone: '', email: '', whatsappOptIn: true, website: '' },
+    defaultValues: { name: '', cpf: '', phone: '', email: '', birthDate: '', whatsappOptIn: true, website: '' },
   });
 
   const mutation = useMutation({
@@ -325,6 +339,7 @@ function BookingForm({
         {...register('cpf')}
       />
       <Input label="Nome completo" autoComplete="name" error={errors.name?.message} {...register('name')} />
+      <Input label="Data de nascimento" type="date" autoComplete="bday" max={todayLocal()} error={errors.birthDate?.message} {...register('birthDate')} />
       <Input label="Celular (WhatsApp)" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 99999-9999" error={errors.phone?.message} {...register('phone')} />
       <Input label="E-mail (opcional)" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />
       {/* Armadilha para robôs: invisível para pessoas */}
