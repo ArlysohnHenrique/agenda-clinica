@@ -171,6 +171,11 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   MARK_TEST: 'Marcou cadastro como teste',
   UNMARK_TEST: 'Desmarcou cadastro de teste',
   SUBSCRIPTION_PAID: 'Assinatura paga (Mercado Pago)',
+  BACKUP_DOWNLOAD: 'Baixou o backup do banco',
+  BACKUP_FAILED: 'Backup do banco não concluído',
+  RAILWAY_BACKUP: 'Pediu um backup no Railway',
+  KEY_REVEAL: 'Viu a chave do prontuário',
+  KEY_REVEAL_FAILED: 'Errou o código ao ver a chave',
 };
 
 export const platformKeys = {
@@ -184,7 +189,25 @@ export const platformKeys = {
   audit: ['platform', 'audit'] as const,
   whatsapp: ['platform', 'whatsapp'] as const,
   whatsappTemplates: ['platform', 'whatsapp', 'templates'] as const,
+  backups: ['platform', 'backups'] as const,
+  railwayBackups: ['platform', 'backups', 'railway'] as const,
 };
+
+export interface BackupsOverview {
+  keyFingerprint: string;
+  lastDownload: { email: string; createdAt: string; detail: string | null } | null;
+  lastKeyView: { email: string; createdAt: string } | null;
+  history: { id: string; email: string; action: string; detail: string | null; createdAt: string }[];
+}
+
+export type RailwayBackups =
+  | { configured: false }
+  | {
+      configured: true;
+      volume: { id: string; mountPath: string; sizeMB: number; currentSizeMB: number; service: string };
+      schedules: { id: string; name: string; kind: 'DAILY' | 'WEEKLY' | 'MONTHLY'; retentionSeconds: number | null }[];
+      backups: { id: string; name: string | null; createdAt: string; expiresAt: string | null; usedMB: number | null; referencedMB: number | null }[];
+    };
 
 export function formatDateTime(iso: string | null): string {
   if (!iso) return '—';

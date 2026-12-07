@@ -1,11 +1,19 @@
 import { BillingCycle, Plan } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 export class TotpCodeDto {
   @IsString()
   @Matches(/^\d{6}$/, { message: 'O código tem 6 números' })
   code!: string;
+}
+
+export class BackupDownloadDto extends TotpCodeDto {
+  /** Senha que protege o arquivo. Sem ela, o backup não pode ser restaurado. */
+  @IsString()
+  @MinLength(12, { message: 'A senha do backup precisa ter pelo menos 12 caracteres' })
+  @MaxLength(200)
+  password!: string;
 }
 
 export class UpdatePlanDto {

@@ -65,6 +65,11 @@ export const envSchema = z.object({
     .transform((v) => (v && v.trim() ? v.trim() : undefined))
     .refine((v) => v === undefined || /^[a-z0-9-]{1,64}$/i.test(v), 'nome de cabeçalho inválido'),
 
+  // Backups do Railway no painel da plataforma: token de projeto (ou de workspace) criado no Railway.
+  RAILWAY_API_TOKEN: optionalString,
+  // Preenchida pelo próprio Railway em cada serviço: o ambiente (produção) onde está o banco.
+  RAILWAY_ENVIRONMENT_ID: optionalString,
+
   // Pasta com o build do frontend. Definida só na hospedagem em serviço único (Dockerfile da raiz).
   STATIC_DIR: optionalString,
 

@@ -14,7 +14,7 @@ const GROUPS: { id: SettingGroup; title: string; description: string }[] = [
   { id: 'mercadopago', title: 'Mercado Pago', description: 'App para as clínicas conectarem a conta delas e a conta da plataforma que recebe as assinaturas.' },
   { id: 'email', title: 'E-mail', description: 'Envio da confirmação de cadastro.' },
   { id: 'whatsapp', title: 'WhatsApp (lembretes)', description: 'API oficial da Meta para lembretes automáticos.' },
-  { id: 'system', title: 'Sistema', description: 'Demonstração pública e retenção da auditoria.' },
+  { id: 'system', title: 'Sistema', description: 'Demonstração pública, retenção da auditoria e token do Railway (backups).' },
 ];
 
 const SOURCE: Record<SettingView['source'], { label: string; style: string }> = {

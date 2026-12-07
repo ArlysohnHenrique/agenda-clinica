@@ -1,6 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { unlink } from 'node:fs/promises';
 import { Throttle } from '@nestjs/throttler';
-import { ClinicsQuery, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto, UpdateWaTemplateDto } from './platform.dto';
+import { BackupDownloadDto, ClinicsQuery, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto, UpdateWaTemplateDto } from './platform.dto';
 import { AllowLocked, PlatformGuard, type PlatformRequest } from './platform.guard';
 import { Actor, PlatformService } from './platform.service';
 
@@ -126,6 +128,46 @@ export class PlatformController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   resetWhatsappTemplate(@Req() req: PlatformRequest, @Param('key') key: string) {
     return this.platform.resetWhatsappTemplate(actor(req), key);
+  }
+
+  @Get('backups')
+  backups() {
+    return this.platform.backupsOverview();
+  }
+
+  /** Backup completo do banco, cifrado com a senha digitada. Exige um código novo do autenticador. */
+  @Post('backups/download')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 10 * 60_000 } })
+  async downloadBackup(@Req() req: PlatformRequest, @Body() dto: BackupDownloadDto, @Res() res: Response) {
+    const file = await this.platform.createBackup(actor(req), dto.code, dto.password);
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+    res.setHeader('Cache-Control', 'no-store');
+    res.download(file.path, `senspsi-backup-${stamp}.spbk`, (error) => {
+      if (error) new Logger(PlatformController.name).warn(`Envio do backup interrompido: ${error.message}`);
+      void unlink(file.path).catch(() => undefined);
+    });
+  }
+
+  /** Mostra a chave do prontuário. Exige um código novo do autenticador; avisa os administradores por e-mail. */
+  @Post('encryption-key/reveal')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 10 * 60_000 } })
+  revealKey(@Req() req: PlatformRequest, @Body() dto: TotpCodeDto, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.platform.revealRecordsKey(actor(req), dto.code);
+  }
+
+  @Get('backups/railway')
+  railwayBackups() {
+    return this.platform.railwayBackups();
+  }
+
+  @Post('backups/railway')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 3, ttl: 10 * 60_000 } })
+  async createRailwayBackup(@Req() req: PlatformRequest) {
+    await this.platform.createRailwayBackup(actor(req));
   }
 
   @Get('governance')

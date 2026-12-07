@@ -80,3 +80,18 @@ export function passwordChangedMessage(to: string, name: string, forgotUrl: stri
     ),
   };
 }
+
+/** Aviso aos administradores da plataforma: alguém viu a chave do prontuário ou baixou um backup. */
+export function platformSecurityAlertMessage(to: string, what: string, who: string, ip: string | undefined, when: Date): EmailMessage {
+  const date = when.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+  const lines = [`${what}.`, `Quem: ${who}`, `Quando: ${date} (horário de Brasília)`, `IP: ${ip ?? 'desconhecido'}`];
+  return {
+    to,
+    subject: `Aviso de segurança: ${what.toLowerCase()}`,
+    text: `${lines.join('\n')}\n\nSe não foi alguém da equipe, bloqueie o acesso ao painel e troque a senha dessa conta agora.`,
+    html: layout('Aviso de segurança do painel', [
+      ...lines.map(escapeHtml),
+      'Se não foi alguém da equipe, bloqueie o acesso ao painel e troque a senha dessa conta agora.',
+    ]),
+  };
+}

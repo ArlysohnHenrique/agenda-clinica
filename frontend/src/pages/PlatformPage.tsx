@@ -4,6 +4,7 @@ import { ArrowLeft, Lock, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
+import { BackupsTab } from '@/features/platform/BackupsTab';
 import { ClinicsTab } from '@/features/platform/ClinicsTab';
 import { GovernanceTab } from '@/features/platform/GovernanceTab';
 import { Loading, OverviewTab } from '@/features/platform/OverviewTab';
@@ -21,6 +22,7 @@ const TABS = [
   { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'settings', label: 'Configurações' },
   { id: 'governance', label: 'Governança' },
+  { id: 'backups', label: 'Backups e chave' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -101,6 +103,7 @@ export function PlatformPage() {
         {tab === 'whatsapp' && <WhatsAppTab />}
         {tab === 'settings' && <SettingsTab />}
         {tab === 'governance' && <GovernanceTab />}
+        {tab === 'backups' && <BackupsTab />}
       </main>
     </div>
   );

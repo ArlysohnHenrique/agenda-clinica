@@ -46,6 +46,13 @@ export const EDITABLE_SETTINGS: SettingDefinition[] = [
   { key: 'WHATSAPP_TEMPLATE_LANGUAGE', group: 'whatsapp', label: 'Idioma do modelo', help: 'Ex.: pt_BR' },
   { key: 'REMINDER_HOURS_BEFORE', group: 'whatsapp', label: 'Horas de antecedência do lembrete', help: 'De 1 a 72.' },
 
+  {
+    key: 'RAILWAY_API_TOKEN',
+    group: 'system',
+    label: 'Token do Railway (backups)',
+    help: 'Railway → projeto → Settings → Tokens → criar token do ambiente production. Usado só para listar e criar backups do banco.',
+    secret: true,
+  },
   { key: 'DEMO_EMAILS', group: 'system', label: 'Contas de demonstração', help: 'E-mails separados por vírgula.' },
   { key: 'AUDIT_RETENTION_DAYS', group: 'system', label: 'Dias de retenção da auditoria', help: 'Mínimo 180.' },
 ];

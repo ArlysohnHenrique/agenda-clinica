@@ -15,6 +15,9 @@ import { generateTotpSecret, totpUri, verifyTotp } from './totp';
 import { WaConnectionService } from '../whatsapp/wa-connection.service';
 import { WaOutboxService } from '../whatsapp/wa-outbox.service';
 import { WaTemplatesService } from '../whatsapp/wa-templates.service';
+import { EmailService } from '../email/email.service';
+import { platformSecurityAlertMessage } from '../email/templates';
+import { BackupService } from './backup.service';
 
 const DAY_MS = 86_400_000;
 const PLANS: Plan[] = ['FREE', 'PROFESSIONAL', 'CLINIC'];
@@ -42,6 +45,8 @@ export class PlatformService {
     private readonly waConnection: WaConnectionService,
     private readonly waOutbox: WaOutboxService,
     private readonly waTemplates: WaTemplatesService,
+    private readonly backups: BackupService,
+    private readonly email: EmailService,
   ) {
     const recordsKey = Buffer.from(config.get('RECORDS_ENCRYPTION_KEY', { infer: true }), 'base64');
     this.totpKey = Buffer.from(hkdfSync('sha256', recordsKey, Buffer.alloc(0), 'platform-totp', 32));
@@ -94,6 +99,17 @@ export class PlatformService {
   }
 
   async unlock(actor: Actor, code: string) {
+    await this.confirmCode(actor, code, 'UNLOCK_FAILED');
+    await this.prisma.session.update({ where: { id: actor.user.sessionId }, data: { platformVerifiedAt: new Date() } });
+    await this.log(actor, 'UNLOCK');
+    return this.status(actor);
+  }
+
+  /**
+   * Confere um código novo do autenticador (o mesmo código não vale duas vezes). Usado para liberar o painel
+   * e, de novo, antes das ações mais sensíveis (ver a chave do prontuário, baixar o backup).
+   */
+  async confirmCode(actor: Actor, code: string, failAction: string): Promise<void> {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: actor.user.id },
       select: { totpEnabledAt: true, totpSecretEnc: true, totpLastStep: true },
@@ -101,18 +117,72 @@ export class PlatformService {
     if (!user.totpEnabledAt || !user.totpSecretEnc) throw new BadRequestException('Ative a verificação em duas etapas primeiro');
     const step = verifyTotp(decryptText(user.totpSecretEnc, this.totpKey), code, user.totpLastStep);
     if (step === null) {
-      await this.log(actor, 'UNLOCK_FAILED');
-      throw new BadRequestException('Código incorreto ou já usado');
+      await this.log(actor, failAction);
+      throw new BadRequestException('Código incorreto ou já usado. Espere o próximo código do aplicativo.');
     }
     // updateMany com a condição do último passo: dois envios do mesmo código ao mesmo tempo não passam juntos.
     const { count } = await this.prisma.user.updateMany({
       where: { id: actor.user.id, OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }] },
       data: { totpLastStep: step },
     });
-    if (count === 0) throw new BadRequestException('Código incorreto ou já usado');
-    await this.prisma.session.update({ where: { id: actor.user.sessionId }, data: { platformVerifiedAt: new Date() } });
-    await this.log(actor, 'UNLOCK');
-    return this.status(actor);
+    if (count === 0) throw new BadRequestException('Código incorreto ou já usado. Espere o próximo código do aplicativo.');
+  }
+
+  // ---------------------------------------------------------------- backups e chave do prontuário
+
+  async backupsOverview() {
+    const [lastDownload, lastKeyView] = await Promise.all([
+      this.prisma.platformAuditLog.findFirst({ where: { action: 'BACKUP_DOWNLOAD' }, orderBy: { createdAt: 'desc' }, select: { email: true, createdAt: true, detail: true } }),
+      this.prisma.platformAuditLog.findFirst({ where: { action: 'KEY_REVEAL' }, orderBy: { createdAt: 'desc' }, select: { email: true, createdAt: true } }),
+    ]);
+    const history = await this.prisma.platformAuditLog.findMany({
+      where: { action: { in: ['BACKUP_DOWNLOAD', 'BACKUP_FAILED', 'RAILWAY_BACKUP', 'KEY_REVEAL'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      select: { id: true, email: true, action: true, detail: true, createdAt: true },
+    });
+    return { keyFingerprint: this.backups.keyFingerprint(), lastDownload, lastKeyView, history };
+  }
+
+  async revealRecordsKey(actor: Actor, code: string) {
+    await this.confirmCode(actor, code, 'KEY_REVEAL_FAILED');
+    await this.log(actor, 'KEY_REVEAL');
+    await this.alertAdmins(actor, 'A chave de criptografia dos prontuários foi exibida no painel');
+    return { key: this.backups.recordsKey(), fingerprint: this.backups.keyFingerprint() };
+  }
+
+  /** Confere o código e gera o arquivo; quem chama envia e apaga o arquivo. */
+  async createBackup(actor: Actor, code: string, password: string) {
+    await this.confirmCode(actor, code, 'BACKUP_FAILED');
+    const started = Date.now();
+    try {
+      const file = await this.backups.createBackupFile(password);
+      const mb = (file.bytes / 1024 / 1024).toFixed(2);
+      await this.log(actor, 'BACKUP_DOWNLOAD', undefined, `${mb} MB · ${file.rows} registros · ${file.tables} tabelas · ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      await this.alertAdmins(actor, 'Um backup completo do banco foi baixado pelo painel');
+      return file;
+    } catch (error) {
+      await this.log(actor, 'BACKUP_FAILED', undefined, (error as Error).message);
+      throw error;
+    }
+  }
+
+  railwayBackups() {
+    return this.backups.railwayStatus();
+  }
+
+  async createRailwayBackup(actor: Actor) {
+    await this.backups.railwayCreateBackup();
+    await this.log(actor, 'RAILWAY_BACKUP');
+  }
+
+  /** Aviso por e-mail a todos os administradores (falha no envio não impede a ação, que já ficou na trilha). */
+  private async alertAdmins(actor: Actor, what: string): Promise<void> {
+    if (!this.email.enabled) return;
+    const now = new Date();
+    for (const to of this.config.get('PLATFORM_ADMIN_EMAILS', { infer: true })) {
+      await this.email.send(platformSecurityAlertMessage(to, what, actor.email, actor.ip, now)).catch(() => undefined);
+    }
   }
 
   async lock(actor: Actor) {

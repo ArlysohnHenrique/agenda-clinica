@@ -87,7 +87,8 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, message, details);
 }
 
-async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+/** Faz a chamada (renovando a sessão se preciso) e lança ApiError se a resposta não for de sucesso. */
+async function fetchOk(method: Method, path: string, options: RequestOptions = {}): Promise<Response> {
   let res = await send(method, path, options);
 
   if (res.status === 401 && !NO_REFRESH_PATHS.has(path)) {
@@ -102,8 +103,21 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
     reportPlanLimit(error);
     throw error;
   }
+  return res;
+}
+
+async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+  const res = await fetchOk(method, path, options);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/** Baixa um arquivo gerado pela API (POST) e devolve o conteúdo com o nome sugerido pelo servidor. */
+async function download(path: string, body?: unknown): Promise<{ blob: Blob; filename: string | null }> {
+  const res = await fetchOk('POST', path, { body });
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
+  return { blob: await res.blob(), filename };
 }
 
 export const api = {
@@ -112,4 +126,5 @@ export const api = {
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body }),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, { body }),
   delete: <T>(path: string) => request<T>('DELETE', path),
+  download,
 };
