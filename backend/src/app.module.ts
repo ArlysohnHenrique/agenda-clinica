@@ -37,6 +37,7 @@ import { SettingsModule } from './settings/settings.module';
 import { PlatformModule } from './platform/platform.module';
 import { BillingModule } from './billing/billing.module';
 import { UsersModule } from './users/users.module';
+import { SuggestionsModule } from './suggestions/suggestions.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { UsersModule } from './users/users.module';
     AuditModule,
     AuthModule,
     UsersModule,
+    SuggestionsModule,
     PatientsModule,
     AppointmentsModule,
     RecordsModule,

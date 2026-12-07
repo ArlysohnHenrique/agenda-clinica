@@ -22,6 +22,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import { SettingsPage } from './pages/SettingsPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
+import { SuggestionsPage } from './pages/SuggestionsPage';
 import { TeamPage } from './pages/TeamPage';
 
 export function App() {
@@ -69,6 +70,7 @@ function PrivateApp() {
             <Route path="pacientes" element={<PatientsPage />} />
             <Route path="pacientes/:id" element={<PatientDetailPage />} />
             <Route path="configuracoes" element={<SettingsPage />} />
+            <Route path="sugestoes" element={<SuggestionsPage />} />
             <Route path="clinica" element={<OldClinicRedirect />} />
             <Route element={<RequireRole roles={['ADMIN', 'RECEPTIONIST']} />}>
               <Route path="financeiro" element={<FinancePage />} />

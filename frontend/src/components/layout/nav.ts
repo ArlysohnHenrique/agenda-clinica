@@ -1,4 +1,4 @@
-import { BadgeCheck, CalendarDays, LayoutDashboard, Settings, ShieldCheck, Users, UsersRound, Wallet } from 'lucide-react';
+import { BadgeCheck, CalendarDays, LayoutDashboard, Lightbulb, Settings, ShieldCheck, Users, UsersRound, Wallet } from 'lucide-react';
 import type { Role } from '@/types';
 
 export interface NavItem {
@@ -35,6 +35,12 @@ export const NAV: NavSection[] = [
       { to: '/assinatura', label: 'Assinatura', icon: BadgeCheck, roles: ['ADMIN'] },
     ],
   },
-  { title: 'Conta', items: [{ to: '/configuracoes', label: 'Configurações', icon: Settings }] },
+  {
+    title: 'Conta',
+    items: [
+      { to: '/configuracoes', label: 'Configurações', icon: Settings },
+      { to: '/sugestoes', label: 'Sugestões', icon: Lightbulb },
+    ],
+  },
   { title: 'Plataforma', items: [{ to: '/plataforma', label: 'Painel da plataforma', icon: ShieldCheck, platform: true }] },
 ];

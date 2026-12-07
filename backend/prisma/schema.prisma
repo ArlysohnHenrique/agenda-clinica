@@ -110,6 +110,7 @@ model Clinic {
   scheduleBlocks      ScheduleBlock[]
   waitlistEntries     WaitlistEntry[]
   waitlistOffers      WaitlistOffer[]
+  suggestions         Suggestion[]
 }
 
 model User {
@@ -187,6 +188,8 @@ model User {
   charges               Payment[]        @relation("PaymentProfessional")
   scheduleBlocks        ScheduleBlock[]  @relation("BlockProfessional")
   waitlistEntries       WaitlistEntry[]  @relation("WaitlistProfessional")
+  suggestions           Suggestion[]     @relation("SuggestionAuthor")
+  suggestionVotes       SuggestionVote[]
 
   @@index([clinicId])
 }
@@ -793,4 +796,57 @@ model CloudBackup {
   lastFileName        String?   @db.VarChar(200)
   lastBytes           Int?
   updatedAt           DateTime  @updatedAt
+}
+
+// Sugestões das clínicas para o SensPsi (aba "Sugestões"). A sugestão só aparece para as outras clínicas
+// depois que a administração da plataforma aprova (o texto pode trazer dado de paciente por engano).
+enum SuggestionStatus {
+  PENDING // aguardando aprovação (só o autor e a administração veem)
+  OPEN // publicada, recebendo votos
+  PLANNED // próximos passos
+  IN_PROGRESS // em desenvolvimento
+  DONE // entregue
+  REJECTED // não aprovada (só o autor e a administração veem)
+  MERGED // juntada com outra igual (os votos foram para a outra)
+}
+
+model Suggestion {
+  id           String           @id @default(uuid()) @db.Uuid
+  // Autor: se a clínica ou o usuário forem apagados, a sugestão fica (sem autor).
+  clinicId     String?          @db.Uuid
+  authorId     String?          @db.Uuid
+  title        String           @db.VarChar(120)
+  description  String           @db.VarChar(2000)
+  category     String           @db.VarChar(20)
+  status       SuggestionStatus @default(PENDING)
+  // Previsão escrita pela administração (ex.: "1º trimestre de 2027")
+  eta          String?          @db.VarChar(40)
+  // Resposta da administração, visível no cartão
+  reply        String?          @db.VarChar(1000)
+  mergedIntoId String?          @db.Uuid
+  publishedAt  DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  clinic     Clinic?          @relation(fields: [clinicId], references: [id], onDelete: SetNull)
+  author     User?            @relation("SuggestionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  mergedInto Suggestion?      @relation("SuggestionMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  merged     Suggestion[]     @relation("SuggestionMerge")
+  votes      SuggestionVote[]
+
+  @@index([status])
+  @@index([authorId])
+}
+
+// Um voto por usuário em cada sugestão.
+model SuggestionVote {
+  suggestionId String   @db.Uuid
+  userId       String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  suggestion Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([suggestionId, userId])
+  @@index([userId])
 }
