@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
 import { Loading } from './OverviewTab';
 import { formatDateTime, platformKeys } from './types';
+import { KIND_LABEL, WhatsAppQueue } from './WhatsAppQueue';
 import { WhatsAppTemplatesEditor } from './WhatsAppTemplatesEditor';
 
 interface WhatsAppStatus {
@@ -22,28 +23,6 @@ interface WhatsAppStatus {
   pending: number;
   recentFailures: { kind: string; error: string | null; createdAt: string }[];
 }
-
-const KIND_LABEL: Record<string, string> = {
-  BOOKED: 'Agendamento',
-  REMINDER_24H: 'Lembrete 24h',
-  REMINDER_2H: 'Lembrete 2h',
-  CANCELED: 'Cancelamento',
-  RESCHEDULED: 'Mudança de horário',
-  BIRTHDAY: 'Aniversário',
-  PAYMENT: 'Cobrança',
-  MEETING_LINK: 'Link da sala',
-  REMINDER_MANUAL: 'Lembrete (botão)',
-  MONTHLY_CHARGE: 'Mensalidade',
-  PACKAGE_CHARGE: 'Pacote',
-  FORM_LINK: 'Formulário',
-  BOOKING_PENDING: 'Pedido recebido',
-  BOOKING_APPROVED: 'Pedido aprovado',
-  BOOKING_DECLINED: 'Pedido recusado',
-  WAITLIST_OFFER: 'Lista de espera',
-  PORTAL_LINK: 'Link do paciente',
-  PRO_NEW_BOOKING: 'Aviso ao profissional',
-  BOOKING_LINK: 'Link do autoagendamento',
-};
 
 const formatPhone = (digits: string) => {
   const d = digits.replace(/^55/, '');
@@ -196,6 +175,7 @@ export function WhatsAppTab() {
           </div>
         </Modal>
       </div>
+      <WhatsAppQueue />
       <WhatsAppTemplatesEditor />
     </div>
   );

@@ -91,6 +91,41 @@ describe('painel da plataforma (e2e)', () => {
     expect(text).not.toContain('passwordHash');
   });
 
+  it('fila do WhatsApp: filtra por situação e clínica, pagina e não mostra dados do paciente', async () => {
+    await client.get('/api/platform/whatsapp/messages').expect(404);
+    const patient = await prisma.patient.findFirstOrThrow({ where: { clinicId: clientClinicId } });
+    const base = Date.now() - 60_000;
+    await prisma.whatsAppMessage.createMany({
+      data: Array.from({ length: 52 }, (_, i) => ({
+        clinicId: clientClinicId,
+        patientId: patient.id,
+        kind: 'BIRTHDAY' as const,
+        dedupeKey: `fila-${unique}-${i}`,
+        status: i === 0 ? ('FAILED' as const) : ('SENT' as const),
+        error: i === 0 ? 'Número sem WhatsApp' : null,
+        jid: '5511999998888@s.whatsapp.net',
+        createdAt: new Date(base + i * 1000),
+      })),
+    });
+
+    const first = await admin.get('/api/platform/whatsapp/messages').query({ clinicId: clientClinicId }).expect(200);
+    expect(first.body.items).toHaveLength(50);
+    expect(first.body.items[0]).toMatchObject({ kind: 'BIRTHDAY', status: 'SENT', clinic: { id: clientClinicId }, appointmentStartsAt: null });
+    expect(first.body.clinics).toContainEqual({ id: clientClinicId, name: `Clínica Cliente ${unique}` });
+    const text = JSON.stringify(first.body);
+    expect(text).not.toContain('Sigiloso');
+    expect(text).not.toContain('99999');
+    expect(text).not.toContain(patient.id);
+
+    const second = await admin.get('/api/platform/whatsapp/messages').query({ clinicId: clientClinicId, cursor: first.body.nextCursor }).expect(200);
+    expect(second.body.items).toHaveLength(2);
+    expect(second.body.nextCursor).toBeNull();
+
+    const failed = await admin.get('/api/platform/whatsapp/messages').query({ clinicId: clientClinicId, status: 'FAILED' }).expect(200);
+    expect(failed.body.items).toEqual([expect.objectContaining({ status: 'FAILED', error: 'Número sem WhatsApp' })]);
+    await admin.get('/api/platform/whatsapp/messages').query({ status: 'X' }).expect(400);
+  });
+
   it('troca de plano fica registrada', async () => {
     await admin
       .put(`/api/platform/clinics/${clientClinicId}/plan`)

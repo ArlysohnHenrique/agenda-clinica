@@ -1,6 +1,6 @@
-import { BillingCycle, Plan } from '@prisma/client';
+import { BillingCycle, Plan, WaStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 export class TotpCodeDto {
   @IsString()
@@ -53,6 +53,21 @@ export class ClinicsQuery {
   plan?: Plan;
 }
 
+
+/** Fila do WhatsApp no painel: filtros e a página seguinte (id da última mensagem mostrada). */
+export class WaMessagesQuery {
+  @IsOptional()
+  @IsEnum(WaStatus)
+  status?: WaStatus;
+
+  @IsOptional()
+  @IsUUID()
+  clinicId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  cursor?: string;
+}
 
 export class SetTestDto {
   @IsBoolean()

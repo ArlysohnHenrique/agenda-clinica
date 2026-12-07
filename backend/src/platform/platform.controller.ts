@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Logger, Param, ParseUUIDPipe, 
 import type { Response } from 'express';
 import { unlink } from 'node:fs/promises';
 import { Throttle } from '@nestjs/throttler';
-import { BackupDownloadDto, ClinicsQuery, DrivePasswordDto, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto, UpdateWaTemplateDto } from './platform.dto';
+import { BackupDownloadDto, ClinicsQuery, DrivePasswordDto, SetTestDto, TotpCodeDto, UpdatePlanDto, UpdatePricingDto, UpdateSettingsDto, UpdateWaTemplateDto, WaMessagesQuery } from './platform.dto';
 import { AllowLocked, PlatformGuard, type PlatformRequest } from './platform.guard';
 import { Actor, PlatformService } from './platform.service';
 import { ConfigService } from '@nestjs/config';
@@ -123,6 +123,12 @@ export class PlatformController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   disconnectWhatsapp(@Req() req: PlatformRequest) {
     return this.platform.disconnectWhatsapp(actor(req));
+  }
+
+  /** Fila de mensagens (sem dados do paciente). */
+  @Get('whatsapp/messages')
+  whatsappMessages(@Query() query: WaMessagesQuery) {
+    return this.platform.whatsappMessages(query);
   }
 
   @Get('whatsapp/templates')

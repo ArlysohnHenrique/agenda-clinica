@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { BillingService } from '../billing/billing.service';
 import { effectivePlan } from '../billing/plans';
-import { ClinicsQuery, UpdatePlanDto, UpdatePricingDto } from './platform.dto';
+import { ClinicsQuery, UpdatePlanDto, UpdatePricingDto, WaMessagesQuery } from './platform.dto';
 import { PLATFORM_UNLOCK_MS } from './platform.guard';
 import { generateTotpSecret, totpUri, verifyTotp } from './totp';
 import { WaConnectionService } from '../whatsapp/wa-connection.service';
@@ -20,6 +20,8 @@ import { platformSecurityAlertMessage } from '../email/templates';
 import { BackupService } from './backup.service';
 
 const DAY_MS = 86_400_000;
+/** Mensagens do WhatsApp por página no painel. */
+const WA_PAGE = 50;
 const PLANS: Plan[] = ['FREE', 'PROFESSIONAL', 'CLINIC'];
 
 export interface Actor {
@@ -636,6 +638,42 @@ export class PlatformService {
 
   async whatsapp() {
     return { provider: this.settings.get('WHATSAPP_PROVIDER', { infer: true }), ...this.waConnection.status(), ...(await this.waOutbox.stats()) };
+  }
+
+  /**
+   * Fila de mensagens do WhatsApp, da mais nova para a mais antiga, 50 por vez.
+   * Sem nome nem telefone do paciente: só clínica, tipo, situação, erro e horários.
+   */
+  async whatsappMessages(query: WaMessagesQuery) {
+    const where: Prisma.WhatsAppMessageWhereInput = {
+      ...(query.status && { status: query.status }),
+      ...(query.clinicId && { clinicId: query.clinicId }),
+    };
+    const rows = await this.prisma.whatsAppMessage.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: WA_PAGE + 1,
+      ...(query.cursor && { cursor: { id: query.cursor }, skip: 1 }),
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        error: true,
+        createdAt: true,
+        sentAt: true,
+        clinic: { select: { id: true, name: true } },
+        appointment: { select: { startsAt: true } },
+      },
+    });
+    const items = rows.slice(0, WA_PAGE).map(({ appointment, ...row }) => ({ ...row, appointmentStartsAt: appointment?.startsAt ?? null }));
+    // Clínicas que têm mensagens, para o filtro.
+    const groups = await this.prisma.whatsAppMessage.groupBy({ by: ['clinicId'] });
+    const clinics = await this.prisma.clinic.findMany({
+      where: { id: { in: groups.map((g) => g.clinicId) } },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    });
+    return { items, nextCursor: rows.length > WA_PAGE ? items[items.length - 1].id : null, clinics };
   }
 
   /** Liga o envio pelo WhatsApp próprio e começa a conexão (o QR Code aparece em seguida no status). */

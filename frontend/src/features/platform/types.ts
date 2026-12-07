@@ -202,6 +202,7 @@ export const platformKeys = {
   audit: ['platform', 'audit'] as const,
   whatsapp: ['platform', 'whatsapp'] as const,
   whatsappTemplates: ['platform', 'whatsapp', 'templates'] as const,
+  whatsappMessages: (status: string, clinicId: string) => ['platform', 'whatsapp', 'messages', status, clinicId] as const,
   backups: ['platform', 'backups'] as const,
   railwayBackups: ['platform', 'backups', 'railway'] as const,
   drive: ['platform', 'backups', 'drive'] as const,
