@@ -22,6 +22,8 @@ import { BackupService } from './backup.service';
 const DAY_MS = 86_400_000;
 /** Mensagens do WhatsApp por página no painel. */
 const WA_PAGE = 50;
+/** A limpeza manual da fila guarda os últimos 7 dias. */
+const WA_KEEP_DAYS = 7;
 const PLANS: Plan[] = ['FREE', 'PROFESSIONAL', 'CLINIC'];
 
 export interface Actor {
@@ -674,6 +676,19 @@ export class PlatformService {
       select: { id: true, name: true },
     });
     return { items, nextCursor: rows.length > WA_PAGE ? items[items.length - 1].id : null, clinics };
+  }
+
+  /**
+   * Limpeza manual da fila: só mensagens já resolvidas (enviadas, com falha ou ignoradas) com mais de 7 dias.
+   * As mais novas continuam: ligam as respostas 1, 2 e 3 dos pacientes à mensagem e impedem mandar o mesmo aviso duas vezes.
+   * (A limpeza automática apaga tudo com mais de 90 dias.)
+   */
+  async cleanupWhatsappMessages(actor: Actor) {
+    const { count } = await this.prisma.whatsAppMessage.deleteMany({
+      where: { status: { not: 'PENDING' }, createdAt: { lt: new Date(Date.now() - WA_KEEP_DAYS * DAY_MS) } },
+    });
+    await this.log(actor, 'WHATSAPP_QUEUE_CLEANUP', undefined, `${count} mensagens`);
+    return { deleted: count };
   }
 
   /** Liga o envio pelo WhatsApp próprio e começa a conexão (o QR Code aparece em seguida no status). */

@@ -131,6 +131,14 @@ export class PlatformController {
     return this.platform.whatsappMessages(query);
   }
 
+  /** Apaga da fila as mensagens já resolvidas com mais de 7 dias. */
+  @Post('whatsapp/messages/cleanup')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  cleanupWhatsappMessages(@Req() req: PlatformRequest) {
+    return this.platform.cleanupWhatsappMessages(actor(req));
+  }
+
   @Get('whatsapp/templates')
   whatsappTemplates() {
     return this.platform.whatsappTemplates();

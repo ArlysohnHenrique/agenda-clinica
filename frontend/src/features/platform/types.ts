@@ -177,6 +177,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   SUGGESTION_UPDATED: 'Alterou uma sugestão',
   SUGGESTION_MERGED: 'Juntou sugestões repetidas',
   SUGGESTION_DELETED: 'Apagou uma sugestão',
+  WHATSAPP_QUEUE_CLEANUP: 'Limpou a fila do WhatsApp',
   BACKUP_DOWNLOAD: 'Baixou o backup do banco',
   BACKUP_FAILED: 'Backup do banco não concluído',
   RAILWAY_BACKUP: 'Pediu um backup no Railway',

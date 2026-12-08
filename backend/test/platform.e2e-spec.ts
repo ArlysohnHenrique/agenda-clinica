@@ -126,6 +126,29 @@ describe('painel da plataforma (e2e)', () => {
     await admin.get('/api/platform/whatsapp/messages').query({ status: 'X' }).expect(400);
   });
 
+  it('limpar a fila: apaga só as resolvidas com mais de 7 dias e registra na trilha', async () => {
+    await client.post('/api/platform/whatsapp/messages/cleanup').set(H).expect(404);
+    const patient = await prisma.patient.findFirstOrThrow({ where: { clinicId: clientClinicId } });
+    const old = new Date(Date.now() - 8 * 86_400_000);
+    const row = (key: string, status: 'SENT' | 'FAILED' | 'SKIPPED' | 'PENDING', createdAt: Date) => ({
+      clinicId: clientClinicId,
+      patientId: patient.id,
+      kind: 'BIRTHDAY' as const,
+      dedupeKey: `limpa-${unique}-${key}`,
+      status,
+      createdAt,
+    });
+    await prisma.whatsAppMessage.createMany({
+      data: [row('enviada', 'SENT', old), row('falha', 'FAILED', old), row('ignorada', 'SKIPPED', old), row('fila', 'PENDING', old), row('recente', 'SENT', new Date())],
+    });
+
+    const res = await admin.post('/api/platform/whatsapp/messages/cleanup').set(H).expect(200);
+    expect(res.body.deleted).toBeGreaterThanOrEqual(3);
+    const left = await prisma.whatsAppMessage.findMany({ where: { dedupeKey: { startsWith: `limpa-${unique}-` } }, select: { dedupeKey: true } });
+    expect(left.map((m) => m.dedupeKey).sort()).toEqual([`limpa-${unique}-fila`, `limpa-${unique}-recente`]);
+    expect(await prisma.platformAuditLog.count({ where: { action: 'WHATSAPP_QUEUE_CLEANUP', email: ADMIN_EMAIL } })).toBe(1);
+  });
+
   it('troca de plano fica registrada', async () => {
     await admin
       .put(`/api/platform/clinics/${clientClinicId}/plan`)
