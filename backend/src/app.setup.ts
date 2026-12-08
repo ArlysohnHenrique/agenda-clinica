@@ -67,6 +67,7 @@ const GOOGLE_ADS_HOSTS = [
   'https://www.googletagmanager.com',
   'https://www.googleadservices.com',
   'https://googleads.g.doubleclick.net',
+  'https://ad.doubleclick.net',
   'https://www.google.com',
   'https://www.google.com.br',
 ];
@@ -77,7 +78,7 @@ export const ADS_CSP = Object.entries({
   'script-src': ["'self'", ...GOOGLE_ADS_HOSTS],
   'img-src': ["'self'", 'data:', ...GOOGLE_ADS_HOSTS],
   'connect-src': ["'self'", ...GOOGLE_ADS_HOSTS, 'https://google.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com'],
-  'frame-src': ['https://www.googletagmanager.com', 'https://td.doubleclick.net'],
+  'frame-src': ['https://www.googletagmanager.com', 'https://td.doubleclick.net', 'https://ad.doubleclick.net'],
 })
   .map(([name, values]) => (Array.isArray(values) && values.length ? `${name} ${values.join(' ')}` : name))
   .join('; ');
