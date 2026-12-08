@@ -22,6 +22,14 @@ export interface DashboardFinance {
   toReceiveCents: number;
 }
 
+/** Dinheiro do período escolhido no Painel (hoje, um mês ou desde sempre). */
+export interface DashboardMoney {
+  /** Recebimentos lançados no financeiro com data no período (inclui mensalidades e pacotes). */
+  receivedCents: number;
+  /** Atendimentos do período com valor, não cancelados e ainda sem recebimento (sessões de pacote ficam de fora). */
+  toReceiveCents: number;
+}
+
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
@@ -100,6 +108,39 @@ export class DashboardService {
   }
 
   /** Gráfico do Painel (administrador e recepção): recebido nos últimos 6 meses e o que falta receber no mês. */
+  /** Recebido e a receber entre from e to (instantes); sem eles, desde sempre. */
+  async money(actor: AuthUser, from?: string, to?: string): Promise<DashboardMoney> {
+    const clinic = await this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: { timezone: true } });
+    // O lançamento guarda só o dia: o período vira dias no fuso da clínica.
+    const fromYmd = from ? zonedParts(new Date(from), clinic.timezone).ymd : null;
+    const toYmd = to ? zonedParts(new Date(to), clinic.timezone).ymd : null;
+    const [income, open] = await Promise.all([
+      this.prisma.financialEntry.aggregate({
+        where: {
+          clinicId: actor.clinicId,
+          type: 'INCOME',
+          canceledAt: null,
+          ...((fromYmd || toYmd) && {
+            date: { ...(fromYmd && { gte: new Date(`${fromYmd}T00:00:00Z`) }), ...(toYmd && { lt: new Date(`${toYmd}T00:00:00Z`) }) },
+          }),
+        },
+        _sum: { amountCents: true },
+      }),
+      this.prisma.appointment.aggregate({
+        where: {
+          clinicId: actor.clinicId,
+          ...((from || to) && { startsAt: { ...(from && { gte: new Date(from) }), ...(to && { lt: new Date(to) }) } }),
+          status: { notIn: ['CANCELED', 'NO_SHOW'] },
+          priceCents: { gt: 0 },
+          packageId: null,
+          financialEntries: { none: { canceledAt: null } },
+        },
+        _sum: { priceCents: true },
+      }),
+    ]);
+    return { receivedCents: income._sum.amountCents ?? 0, toReceiveCents: open._sum.priceCents ?? 0 };
+  }
+
   async finance(actor: AuthUser): Promise<DashboardFinance> {
     const clinic = await this.prisma.clinic.findUniqueOrThrow({ where: { id: actor.clinicId }, select: { timezone: true } });
     const monthStart = `${zonedParts(new Date(), clinic.timezone).ymd.slice(0, 7)}-01`;

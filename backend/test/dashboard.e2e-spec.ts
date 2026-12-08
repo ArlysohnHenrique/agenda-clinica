@@ -82,6 +82,14 @@ describe('Painel: acontecendo agora e recebido no mês (e2e)', () => {
 
   it('recebido no mês: só administrador e recepção; atendimento pago sai do "a receber"', async () => {
     await pro.get('/api/dashboard/finance').expect(403);
+    await pro.get('/api/dashboard/money').expect(403);
+    // Período "hoje" do Painel, no fuso de São Paulo.
+    const dayFrom = new Date(`${todaySp()}T00:00:00-03:00`);
+    const day = { from: dayFrom.toISOString(), to: new Date(dayFrom.getTime() + 86_400_000).toISOString() };
+    type Money = { receivedCents: number; toReceiveCents: number };
+    const dayBefore = (await recep.get('/api/dashboard/money').query(day).expect(200)).body as Money;
+    const allBefore = (await recep.get('/api/dashboard/money').expect(200)).body as Money;
+    await recep.get('/api/dashboard/money').query({ from: 'ontem' }).expect(400);
 
     const before = (await recep.get('/api/dashboard/finance').expect(200)).body as { months: { month: string; incomeCents: number }[]; receivedCents: number; toReceiveCents: number };
     expect(before.months).toHaveLength(6);
@@ -96,6 +104,7 @@ describe('Painel: acontecendo agora e recebido no mês (e2e)', () => {
       .expect(201);
     const open = (await admin.get('/api/dashboard/finance').expect(200)).body as typeof before;
     expect(open.toReceiveCents).toBe(before.toReceiveCents + 18000);
+    expect((await admin.get('/api/dashboard/money').query(day).expect(200)).body).toEqual({ ...dayBefore, toReceiveCents: dayBefore.toReceiveCents + 18000 });
 
     await admin
       .post('/api/finance/entries')
@@ -106,5 +115,8 @@ describe('Painel: acontecendo agora e recebido no mês (e2e)', () => {
     expect(paid.toReceiveCents).toBe(before.toReceiveCents);
     expect(paid.receivedCents).toBe(before.receivedCents + 18000);
     expect(paid.months[5].incomeCents).toBe(paid.receivedCents);
+    // Pago: sai do "a receber" e entra no "recebido" de hoje e do total (o total do dia continua o mesmo).
+    expect((await admin.get('/api/dashboard/money').query(day).expect(200)).body).toEqual({ receivedCents: dayBefore.receivedCents + 18000, toReceiveCents: dayBefore.toReceiveCents });
+    expect((await admin.get('/api/dashboard/money').expect(200)).body).toEqual({ receivedCents: allBefore.receivedCents + 18000, toReceiveCents: allBefore.toReceiveCents });
   });
 });

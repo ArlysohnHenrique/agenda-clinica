@@ -55,7 +55,6 @@ function capitalizeFirst(text: string): string {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Ainda falta receber: tem valor, não foi pago e não é sessão de pacote. */
-const unpaid = (a: Appointment) => !!a.priceCents && a.financialEntries.length === 0 && !a.package;
 
 export function DashboardPage() {
   const { user, hasRole } = useAuth();
@@ -81,6 +80,13 @@ export function DashboardPage() {
     queryFn: () => api.get<AppointmentsSummary>('/appointments/summary', range),
     ...LIVE,
   });
+  // Recebido e a receber do mesmo período (só quem vê o financeiro).
+  const { data: money } = useQuery({
+    queryKey: ['appointments', 'money', range],
+    queryFn: () => api.get<{ receivedCents: number; toReceiveCents: number }>('/dashboard/money', range),
+    enabled: seesFinance,
+    ...LIVE,
+  });
   const monthLabel = capitalizeFirst(format(month, "MMMM 'de' yyyy", { locale: ptBR }));
   const suffix = period === 'day' ? 'hoje' : period === 'month' ? 'no mês' : 'no total';
   const value = (key: keyof AppointmentsSummary) => summary?.[key] ?? '—';
@@ -88,7 +94,6 @@ export function DashboardPage() {
   const active = appointments.filter((a) => a.status !== 'CANCELED' && a.status !== 'NO_SHOW');
   const now = Date.now();
   const next = active.find((a) => new Date(a.endsAt).getTime() >= now && a.status !== 'COMPLETED' && a.status !== 'PENDING');
-  const toReceiveToday = active.filter(unpaid).reduce((sum, a) => sum + (a.priceCents ?? 0), 0);
 
   const firstName = user?.name.split(' ')[0] ?? '';
   // "Quinta-feira, 3 de dezembro" (o CSS capitalize deixaria "Quinta-Feira, 3 De Dezembro").
@@ -103,17 +108,23 @@ export function DashboardPage() {
   return (
     <>
       <section className="hero relative mb-6 flex flex-wrap items-center gap-6 overflow-hidden rounded-3xl px-6 py-6 sm:px-7">
-        <div className="relative z-10 min-w-0 flex-1">
+        <div className="relative z-10 min-w-[16rem] flex-1">
           <p className="text-[13px] font-medium opacity-80">{dateLabel}</p>
           <h1 className="mt-1 text-[26px] leading-tight sm:text-[28px]">
             {greeting()}, {firstName}
           </h1>
           <p className="mt-1.5 max-w-xl text-sm opacity-85">{story}.</p>
         </div>
-        <div className="relative z-10 hidden gap-2.5 md:flex">
+        <div className="relative z-10 hidden flex-wrap gap-2.5 md:flex">
           <HeroChip value={String(active.length)} label="Atendimentos hoje" />
           <HeroChip value={next ? format(new Date(next.startsAt), 'HH:mm') : '—'} label="Próximo horário" />
-          {seesFinance && <HeroChip value={formatMoney(toReceiveToday)} label="A receber hoje" />}
+          {seesFinance && (
+            <>
+              <HeroChip value={money ? formatMoney(money.toReceiveCents) : '—'} label={`A receber ${suffix}`} />
+              <HeroChip value={money ? formatMoney(money.receivedCents) : '—'} label={`Recebido ${suffix}`} />
+              <HeroChip value={money ? formatMoney(money.toReceiveCents + money.receivedCents) : '—'} label={period === 'all' ? 'Total geral' : `Total ${suffix}`} />
+            </>
+          )}
         </div>
       </section>
 
