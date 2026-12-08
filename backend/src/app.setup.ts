@@ -6,6 +6,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { json, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import { ACCESS_COOKIE, SESSION_HINT_COOKIE } from './common/cookies';
 import { LANDING_PATHS, withLandingContent } from './common/landing-html';
 import { trustedClientIp } from './common/client-ip';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
@@ -83,6 +84,12 @@ export const ADS_CSP = Object.entries({
   .map(([name, values]) => (Array.isArray(values) && values.length ? `${name} ${values.join(' ')}` : name))
   .join('; ');
 
+/** Tem cookie de sessão (ou o marcador dela): em "/" mostra o sistema, não a apresentação. */
+export function hasSession(req: Request): boolean {
+  const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
+  return !!(cookies[ACCESS_COOKIE] || cookies[SESSION_HINT_COOKIE]);
+}
+
 /**
  * Hospedagem em serviço único: a própria API entrega o site (build do frontend).
  * Site e API ficam na mesma origem, então os cookies SameSite=Strict funcionam
@@ -112,6 +119,13 @@ function serveFrontend(app: NestExpressApplication, staticDir: string | undefine
     res.setHeader('Cache-Control', 'no-cache');
     // Páginas públicas: libera o Google Tag Manager (o site só o carrega se a pessoa aceitar os cookies).
     if (ADS_PATHS.has(req.path)) res.setHeader('Content-Security-Policy', ADS_CSP);
+    // Raiz sem sessão (visitante, robô do Google, clique em anúncio): vai direto para a apresentação, pelo servidor.
+    // Assim todos (pessoas e robôs) veem a mesma página, sem redirecionamento feito pelo navegador.
+    if (req.path === '/' && !hasSession(req)) {
+      const query = req.originalUrl.indexOf('?');
+      res.redirect(302, `/conheca${query >= 0 ? req.originalUrl.slice(query) : ''}`);
+      return;
+    }
     // Página inicial: já vem com o conteúdo escrito, para robôs sem JavaScript (ver landing-html.ts).
     if (LANDING_PATHS.has(req.path)) {
       landingHtml ??= withLandingContent(readFileSync(indexHtml, 'utf8'));

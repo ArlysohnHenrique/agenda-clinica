@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { ADS_CSP, ADS_PATHS } from './app.setup';
+import { ADS_CSP, ADS_PATHS, hasSession } from './app.setup';
 
 describe('liberação do Google nas páginas públicas', () => {
   it('só nas páginas públicas, nunca dentro do sistema nem nas páginas do paciente', () => {
@@ -14,5 +14,16 @@ describe('liberação do Google nas páginas públicas', () => {
     expect(ADS_CSP).toMatch(/script-src 'self' https:\/\/www\.googletagmanager\.com/);
     expect(ADS_CSP).not.toContain('unsafe-eval');
     expect(ADS_CSP).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+  });
+});
+
+describe('raiz do site', () => {
+  const req = (cookies: Record<string, string>) => ({ cookies }) as unknown as Parameters<typeof hasSession>[0];
+
+  it('sem sessão vai para a apresentação; com sessão (ou o marcador) mostra o sistema', () => {
+    expect(hasSession(req({}))).toBe(false);
+    expect(hasSession(req({ outro: 'x' }))).toBe(false);
+    expect(hasSession(req({ access_token: 'abc' }))).toBe(true);
+    expect(hasSession(req({ has_session: '1' }))).toBe(true);
   });
 });

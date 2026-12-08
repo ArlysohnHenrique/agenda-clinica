@@ -5,8 +5,8 @@
  * nada muda (no máximo um instante antes do site aparecer).
  */
 
-/** Páginas que recebem o conteúdo: a raiz e a página de apresentação. */
-export const LANDING_PATHS = new Set(['/', '/conheca']);
+/** Página que recebe o conteúdo: a apresentação (a raiz, para quem não tem sessão, redireciona para ela no servidor). */
+export const LANDING_PATHS = new Set(['/conheca']);
 
 const DESCRIPTION =
   'SensPsi é um sistema on-line de gestão de consultórios de psicologia: agenda, cadastro de pacientes, prontuário eletrônico cifrado, cobranças, formulários e lembretes por WhatsApp.';
