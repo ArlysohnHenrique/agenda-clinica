@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BrandIcon, BrandName } from '@/components/brand/Brand';
+import { OPEN_COOKIE_PREFERENCES } from '@/components/CookieConsent';
 
 /** Dados do responsável pelo SensPsi (aparecem nas duas páginas). */
 const COMPANY = 'SensPsi Software de Gestão';
 const CONTACT = 'sens.psi.oficial@gmail.com';
 const FORUM = 'Muriaé, Minas Gerais';
-const UPDATED = '7 de dezembro de 2026';
+const TERMS_UPDATED = '7 de dezembro de 2026';
+const PRIVACY_UPDATED = '8 de dezembro de 2026';
 
-function LegalLayout({ title, children }: { title: string; children: ReactNode }) {
+function LegalLayout({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
@@ -30,7 +32,7 @@ function LegalLayout({ title, children }: { title: string; children: ReactNode }
       <main className="mx-auto max-w-3xl px-6 py-10">
         <article className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-10">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{title}</h1>
-          <p className="mt-2 text-sm text-slate-500">Última atualização: {UPDATED}</p>
+          <p className="mt-2 text-sm text-slate-500">Última atualização: {updated}</p>
           <div className="mt-8 space-y-8 text-[15px] leading-relaxed text-slate-700">{children}</div>
         </article>
         <p className="mt-6 text-center text-xs text-slate-500">
@@ -64,7 +66,7 @@ const Mail = () => (
 
 export function PrivacyPage() {
   return (
-    <LegalLayout title="Política de Privacidade">
+    <LegalLayout title="Política de Privacidade" updated={PRIVACY_UPDATED}>
       <p>
         Esta política explica como o <strong>SensPsi</strong>, sistema de gestão de consultórios de psicologia oferecido por {COMPANY}, trata dados
         pessoais, de acordo com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018, "LGPD").
@@ -157,7 +159,7 @@ export function PrivacyPage() {
           <li>Envio de e-mails do sistema (Brevo).</li>
           <li>Pagamentos (Mercado Pago).</li>
           <li>Mensagens de lembrete por WhatsApp, quando a clínica ativa esse recurso.</li>
-          <li>Google, nos recursos opcionais descritos no item 4.</li>
+          <li>Google, nos recursos opcionais descritos no item 4 e, com a sua permissão, na medição de anúncios descrita no item 8.</li>
         </List>
         <p>
           Alguns desses fornecedores podem armazenar dados em servidores fora do Brasil; nesses casos a transferência ocorre para a execução do
@@ -194,9 +196,23 @@ export function PrivacyPage() {
       </Section>
 
       <Section title="8. Cookies">
+        <p>O SensPsi usa cookies essenciais, necessários para manter a sessão de login e proteger os formulários.</p>
         <p>
-          O SensPsi usa apenas cookies essenciais, necessários para manter a sessão de login e proteger os formulários. Não usamos cookies de
-          publicidade nem ferramentas de rastreamento de terceiros.
+          Somente se você permitir, no aviso de cookies, usamos também o Google Tag Manager e o Google Ads para saber quais anúncios trazem novos
+          usuários (por exemplo, quantas contas foram criadas a partir de um anúncio). Essa medição funciona apenas nas páginas públicas
+          (apresentação, cadastro, entrada e estes textos legais). Ela nunca é carregada dentro do sistema nem nas páginas usadas pelos pacientes, e
+          não recebe dados de pacientes, prontuários ou atendimentos.
+        </p>
+        <p>
+          Se você recusar, nada disso é carregado e o SensPsi funciona normalmente. Você pode mudar sua escolha a qualquer momento:{' '}
+          <button
+            type="button"
+            className="font-medium text-brand-700 underline"
+            onClick={() => window.dispatchEvent(new Event(OPEN_COOKIE_PREFERENCES))}
+          >
+            preferências de cookies
+          </button>
+          .
         </p>
       </Section>
 
@@ -232,7 +248,7 @@ export function PrivacyPage() {
 
 export function TermsPage() {
   return (
-    <LegalLayout title="Termos de Uso">
+    <LegalLayout title="Termos de Uso" updated={TERMS_UPDATED}>
       <p>
         Estes termos regulam o uso do <strong>SensPsi</strong>, sistema on-line de gestão de consultórios de psicologia oferecido por {COMPANY}. Ao
         criar uma conta ou usar o sistema, você concorda com estes termos e com a{' '}

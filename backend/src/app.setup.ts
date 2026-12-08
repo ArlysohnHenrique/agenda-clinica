@@ -58,6 +58,31 @@ export function configureApp(app: NestExpressApplication): void {
 }
 
 /**
+ * Páginas públicas onde a medição dos anúncios (Google Tag Manager) pode rodar, com a permissão da pessoa.
+ * Inclui a raiz, que para quem não entrou mostra a apresentação. Ver frontend/src/lib/adsTracking.ts.
+ */
+export const ADS_PATHS = new Set(['/', '/conheca', '/cadastro', '/login', '/privacidade', '/termos']);
+
+const GOOGLE_ADS_HOSTS = [
+  'https://www.googletagmanager.com',
+  'https://www.googleadservices.com',
+  'https://googleads.g.doubleclick.net',
+  'https://www.google.com',
+  'https://www.google.com.br',
+];
+
+/** A política padrão do helmet, mais os endereços do Google necessários ao Tag Manager e às conversões do Google Ads. */
+export const ADS_CSP = Object.entries({
+  ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+  'script-src': ["'self'", ...GOOGLE_ADS_HOSTS],
+  'img-src': ["'self'", 'data:', ...GOOGLE_ADS_HOSTS],
+  'connect-src': ["'self'", ...GOOGLE_ADS_HOSTS, 'https://google.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com'],
+  'frame-src': ['https://www.googletagmanager.com', 'https://td.doubleclick.net'],
+})
+  .map(([name, values]) => (Array.isArray(values) && values.length ? `${name} ${values.join(' ')}` : name))
+  .join('; ');
+
+/**
  * Hospedagem em serviço único: a própria API entrega o site (build do frontend).
  * Site e API ficam na mesma origem, então os cookies SameSite=Strict funcionam
  * sem domínio próprio. Só é ativado quando STATIC_DIR está definido (ver Dockerfile da raiz).
@@ -84,6 +109,8 @@ function serveFrontend(app: NestExpressApplication, staticDir: string | undefine
   app.use((req: Request, res: Response, next: NextFunction) => {
     if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api') || extname(req.path)) return next();
     res.setHeader('Cache-Control', 'no-cache');
+    // Páginas públicas: libera o Google Tag Manager (o site só o carrega se a pessoa aceitar os cookies).
+    if (ADS_PATHS.has(req.path)) res.setHeader('Content-Security-Policy', ADS_CSP);
     // Página inicial: já vem com o conteúdo escrito, para robôs sem JavaScript (ver landing-html.ts).
     if (LANDING_PATHS.has(req.path)) {
       landingHtml ??= withLandingContent(readFileSync(indexHtml, 'utf8'));

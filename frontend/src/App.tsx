@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth, RequireGuest, RequireRole } from './auth/guards';
 import { AppLayout } from './components/layout/AppLayout';
+import { CookieConsent } from './components/CookieConsent';
 import { AgendaPage } from './pages/AgendaPage';
 import { ConfirmEmailPage } from './pages/ConfirmEmailPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -27,18 +28,22 @@ import { TeamPage } from './pages/TeamPage';
 
 export function App() {
   return (
-    <Routes>
-      {/* Página pública do paciente: fica fora do controle de login. */}
-      <Route path="/agendar/:slug" element={<PublicBookingPage />} />
-      <Route path="/pagar/:token" element={<PublicPaymentPage />} />
-      <Route path="/formulario/:token" element={<PublicFormPage />} />
-      <Route path="/paciente/:token" element={<PublicPortalPage />} />
-      {/* Apresentação do sistema para quem ainda não tem conta. */}
-      <Route path="/conheca" element={<LandingPage />} />
-      <Route path="/privacidade" element={<PrivacyPage />} />
-      <Route path="/termos" element={<TermsPage />} />
-      <Route path="*" element={<PrivateApp />} />
-    </Routes>
+    <>
+      {/* Aviso de cookies e medição dos anúncios: só nas páginas públicas. */}
+      <CookieConsent />
+      <Routes>
+        {/* Página pública do paciente: fica fora do controle de login. */}
+        <Route path="/agendar/:slug" element={<PublicBookingPage />} />
+        <Route path="/pagar/:token" element={<PublicPaymentPage />} />
+        <Route path="/formulario/:token" element={<PublicFormPage />} />
+        <Route path="/paciente/:token" element={<PublicPortalPage />} />
+        {/* Apresentação do sistema para quem ainda não tem conta. */}
+        <Route path="/conheca" element={<LandingPage />} />
+        <Route path="/privacidade" element={<PrivacyPage />} />
+        <Route path="/termos" element={<TermsPage />} />
+        <Route path="*" element={<PrivateApp />} />
+      </Routes>
+    </>
   );
 }
 

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
 import { api, ApiError } from '@/lib/api';
 import { usePublicPricing } from '@/lib/queries';
+import { trackSignUp } from '@/lib/adsTracking';
 import { passwordSchema } from '@/lib/validation';
 import type { Me } from '@/types';
 import { AuthShell } from './AuthShell';
@@ -41,6 +42,8 @@ export function RegisterPage() {
     try {
       const payload = { clinicName: data.clinicName, name: data.name, email: data.email, password: data.password };
       const result = await api.post<Me | { pending: true }>('/auth/register', payload);
+      // Conversão dos anúncios (só se a pessoa aceitou os cookies).
+      await trackSignUp();
       if ('pending' in result) {
         setSentTo(data.email.trim());
         return;
