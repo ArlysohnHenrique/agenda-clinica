@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addMinutes, addMonths, addWeeks, differenceInMinutes, format } from 'date-fns';
-import { CreditCard, FileText, MessageCircle, Repeat } from 'lucide-react';
+import { CreditCard, Repeat } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Controller, useForm } from 'react-hook-form';
@@ -15,11 +15,10 @@ import { api, ApiError } from '@/lib/api';
 import { centsToInput, formatMoney, MAX_MONEY_CENTS, MAX_MONEY_MESSAGE, METHOD_LABEL, parseMoney, PATIENT_REPLY_LABEL, STATUS_LABEL } from '@/lib/format';
 import { queryKeys, useAvailability, useTeam } from '@/lib/queries';
 import type { Appointment, AppointmentStatus, BillingMode, PaymentMethod } from '@/types';
-import { PaymentActions, sendPaymentLink } from '@/features/payments/PaymentActions';
-import { showSendResult, type SendNowResult } from '@/features/whatsapp/sendResult';
+import { PaymentBadge, paymentState, sendPaymentLink } from '@/features/payments/PaymentActions';
 import { isWithinAvailability } from './availability';
 import { PatientPicker } from './PatientPicker';
-import { VideoCallActions } from './VideoCallActions';
+import { RegisterPaymentModal, useAppointmentActions } from './appointmentActions';
 import { ApprovalActions } from './ApprovalActions';
 
 const METHODS = Object.keys(METHOD_LABEL) as PaymentMethod[];
@@ -559,60 +558,91 @@ function CancelFollowing({ appointment, onDone }: { appointment: Appointment; on
   );
 }
 
-/** Atalhos do agendamento: abrir a ficha do paciente e mandar um lembrete pelo WhatsApp do sistema. */
+/**
+ * Ações do agendamento, organizadas por assunto (as mesmas do menu "⋯" da agenda):
+ * situação do lembrete e da resposta, paciente, pagamento e videochamada.
+ */
 function AppointmentShortcuts({ appointment, onNavigate }: { appointment: Appointment; onNavigate: () => void }) {
-  const queryClient = useQueryClient();
-  const canRemind = (appointment.status === 'SCHEDULED' || appointment.status === 'CONFIRMED') && new Date(appointment.startsAt) > new Date();
-  const remind = useMutation({
-    mutationFn: () => api.post<SendNowResult>(`/appointments/${appointment.id}/whatsapp/reminder`),
-    onSuccess: (result) => {
-      showSendResult(result, {
-        success: 'Lembrete enviado pelo WhatsApp',
-        description: appointment.status === 'SCHEDULED' ? 'O paciente pode responder 1, 2 ou 3 para confirmar, cancelar ou remarcar.' : undefined,
-        failure: 'O lembrete não foi enviado',
-      });
-      if (result.sent) void queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsAll });
+  const [registering, setRegistering] = useState(false);
+  // A sala depende da caixa "videochamada" deste formulário: só aparece quando o atendimento já está salvo assim.
+  const groups = useAppointmentActions(appointment, { onRegister: () => setRegistering(true), onNavigate }).filter(
+    (g) => g.key !== 'video' || appointment.videoCall,
+  );
+  const payment = paymentState(appointment);
+  const paymentNote =
+    payment === 'PAID'
+      ? 'Recebimento lançado no financeiro.'
+      : payment === 'PACKAGE_PAID'
+        ? `Coberta pelo pacote de ${appointment.package!.sessions} sessões, já pago.`
+        : payment === 'PACKAGE_DUE'
+          ? `Sessão do pacote de ${appointment.package!.sessions} sessões; a cobrança é a do pacote.`
+          : payment === 'MONTHLY'
+            ? 'Entra na cobrança da mensalidade.'
+            : null;
+  const chips = [
+    appointment.patientReply && {
+      label: `${PATIENT_REPLY_LABEL[appointment.patientReply]}${appointment.patientRepliedAt ? ` em ${format(new Date(appointment.patientRepliedAt), "dd/MM 'às' HH:mm")}` : ''}`,
+      className:
+        appointment.patientReply === 'RESCHEDULE'
+          ? 'bg-amber-100 text-amber-800'
+          : appointment.patientReply === 'CONFIRMED'
+            ? 'bg-emerald-100 text-emerald-800'
+            : 'bg-rose-100 text-rose-800',
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Não foi possível enviar o lembrete'),
-  });
+    appointment.reminderSentAt && { label: 'Lembrete automático enviado', className: 'bg-slate-100 text-slate-600' },
+    appointment.source === 'ONLINE' && { label: 'Marcado pela internet', className: 'bg-slate-100 text-slate-600' },
+  ].filter((c): c is { label: string; className: string } => !!c);
 
   return (
-    <div className="flex flex-wrap gap-2 rounded-xl bg-slate-50 p-3 text-sm">
-      <Link to={`/pacientes/${appointment.patient.id}`} onClick={onNavigate} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-white">
-        <FileText className="size-4" /> Ficha do paciente
-      </Link>
-      {canRemind && (
-        <button
-          type="button"
-          disabled={remind.isPending}
-          onClick={() => remind.mutate()}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium text-emerald-700 hover:bg-white disabled:opacity-60"
-        >
-          <MessageCircle className="size-4" /> {remind.isPending ? 'Enviando lembrete…' : 'Enviar lembrete pelo WhatsApp'}
-        </button>
-      )}
-      {appointment.reminderSentAt && <span className="self-center text-xs text-slate-500">Lembrete automático enviado</span>}
-      {appointment.patientReply && (
-        <span
-          className={`self-center rounded-full px-2 py-0.5 text-xs font-medium ${
-            appointment.patientReply === 'RESCHEDULE' ? 'bg-amber-100 text-amber-800' : appointment.patientReply === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-          }`}
-        >
-          {PATIENT_REPLY_LABEL[appointment.patientReply]}
-          {appointment.patientRepliedAt && ` em ${format(new Date(appointment.patientRepliedAt), "dd/MM 'às' HH:mm")}`}
-        </span>
-      )}
-      {appointment.source === 'ONLINE' && <span className="self-center text-xs text-slate-500">Marcado pela internet</span>}
-      {appointment.priceCents || appointment.package ? (
-        <div className="w-full border-t border-slate-200 pt-3">
-          <PaymentActions appointment={appointment} />
-        </div>
-      ) : null}
-      {appointment.videoCall && (
-        <div className="w-full border-t border-slate-200 pt-3">
-          <VideoCallActions appointment={appointment} />
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60" aria-label="Ações do agendamento">
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 border-b border-slate-200 px-4 py-2.5">
+          {chips.map((c) => (
+            <span key={c.label} className={`rounded-full px-2 py-0.5 text-xs font-medium ${c.className}`}>
+              {c.label}
+            </span>
+          ))}
         </div>
       )}
-    </div>
+      {groups.map((group) => (
+        <div key={group.key} className="border-b border-slate-200 px-4 py-3 last:border-b-0">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{group.title}</h3>
+            {group.key === 'payment' && <PaymentBadge appointment={appointment} />}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {group.actions.map((action) => (
+              <Button
+                key={action.key}
+                size="sm"
+                variant="secondary"
+                disabled={action.disabled}
+                loading={action.loading}
+                title={action.hint}
+                onClick={action.onClick}
+              >
+                {!action.loading && <action.icon className="size-4" />} {action.label}
+              </Button>
+            ))}
+          </div>
+          {group.key === 'video' && !appointment.meetingUrl && group.actions.some((a) => a.disabled) && (
+            <p className="mt-2 text-xs text-slate-500">Entrar, enviar e copiar o link ficam disponíveis depois de criar a sala.</p>
+          )}
+        </div>
+      ))}
+      {paymentNote && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-slate-600">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Pagamento</h3>
+          <PaymentBadge appointment={appointment} />
+          <span>{paymentNote}</span>
+          {payment !== 'PAID' && (
+            <Link to={`/pacientes/${appointment.patient.id}?aba=cobranca`} onClick={onNavigate} className="font-medium text-brand-700 hover:underline">
+              Ver cobrança
+            </Link>
+          )}
+        </div>
+      )}
+      <RegisterPaymentModal appointment={registering ? appointment : null} onClose={() => setRegistering(false)} />
+    </section>
   );
 }

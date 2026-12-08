@@ -18,6 +18,8 @@ import type { Appointment, AvailabilityItem, ScheduleBlock } from '@/types';
 import { BlocksModal } from '@/features/agenda/BlocksModal';
 import { BookingLinkModal } from '@/features/agenda/BookingLinkModal';
 import { WaitlistModal } from '@/features/agenda/WaitlistModal';
+import { AppointmentQuickMenu } from '@/features/agenda/AppointmentQuickMenu';
+import { RegisterPaymentModal } from '@/features/agenda/appointmentActions';
 
 const DAY_START_HOUR = 7;
 const DAY_END_HOUR = 21;
@@ -47,6 +49,8 @@ export function AgendaPage() {
   const [blocksOpen, setBlocksOpen] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [bookingLinkOpen, setBookingLinkOpen] = useState(false);
+  // Recebimento lançado pelo menu rápido de um horário.
+  const [registering, setRegistering] = useState<Appointment | null>(null);
 
   const days = useMemo(() => {
     if (view === 'day') return [anchor];
@@ -212,6 +216,7 @@ export function AgendaPage() {
                   partialBlocks={shownIds.length > 1}
                   onEmptyClick={(event) => openCreateAt(day, event)}
                   onAppointmentClick={(appointment) => setModal({ mode: 'edit', appointment })}
+                  onRegister={setRegistering}
                 />
               ))}
             </div>
@@ -223,6 +228,7 @@ export function AgendaPage() {
       {blocksOpen && <BlocksModal open onClose={() => setBlocksOpen(false)} />}
       {waitlistOpen && <WaitlistModal open onClose={() => setWaitlistOpen(false)} />}
       {bookingLinkOpen && <BookingLinkModal open onClose={() => setBookingLinkOpen(false)} />}
+      <RegisterPaymentModal appointment={registering} onClose={() => setRegistering(null)} />
     </>
   );
 }
@@ -238,9 +244,10 @@ interface DayColumnProps {
   partialBlocks: boolean;
   onEmptyClick: (event: MouseEvent<HTMLDivElement>) => void;
   onAppointmentClick: (appointment: Appointment) => void;
+  onRegister: (appointment: Appointment) => void;
 }
 
-function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmptyClick, onAppointmentClick }: DayColumnProps) {
+function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmptyClick, onAppointmentClick, onRegister }: DayColumnProps) {
   const positioned = useMemo(() => layoutDay(appointments), [appointments]);
   const dayStart = addMinutes(day, DAY_START_HOUR * 60).getTime();
   const toPx = (date: Date) => ((date.getTime() - dayStart) / 3_600_000) * HOUR_PX;
@@ -302,26 +309,23 @@ function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmpty
         const pending = appointment.status === 'PENDING';
 
         return (
-          <button
+          <div
             key={appointment.id}
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onAppointmentClick(appointment);
-            }}
-            className={clsx(
-              'absolute overflow-hidden rounded-lg border-l-4 px-2 py-1 text-left text-xs shadow-sm transition hover:shadow-md',
-              muted && 'opacity-50 line-through',
-              pending && 'border-dashed ring-1 ring-violet-300',
-            )}
-            style={{
-              top,
-              height,
-              left: `calc(${(lane / lanes) * 100}% + 2px)`,
-              width: `calc(${100 / lanes}% - 4px)`,
-              borderLeftColor: appointment.professional.color,
-              backgroundColor: `${appointment.professional.color}1a`,
-            }}
+            className="group absolute"
+            style={{ top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
+          >
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onAppointmentClick(appointment);
+              }}
+              className={clsx(
+                'size-full overflow-hidden rounded-lg border-l-4 px-2 py-1 text-left text-xs shadow-sm transition hover:shadow-md',
+                muted && 'opacity-50 line-through',
+                pending && 'border-dashed ring-1 ring-violet-300',
+              )}
+              style={{ borderLeftColor: appointment.professional.color, backgroundColor: `${appointment.professional.color}1a` }}
             title={`${appointment.patient.name} · ${STATUS_LABEL[appointment.status]}${appointment.financialEntries?.length ? ' · Pago' : ''}${
               appointment.patientReply ? ` · ${PATIENT_REPLY_LABEL[appointment.patientReply]}` : ''
             }`}
@@ -348,7 +352,15 @@ function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmpty
             <p className="truncate text-slate-600">
               {format(start, 'HH:mm')} – {format(end, 'HH:mm')}
             </p>
-          </button>
+            </button>
+            {/* Ações rápidas: aparece ao passar o mouse (no celular, sempre). */}
+            <AppointmentQuickMenu
+              appointment={appointment}
+              onOpen={() => onAppointmentClick(appointment)}
+              onRegister={() => onRegister(appointment)}
+              className="absolute right-1 top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+            />
+          </div>
         );
       })}
     </div>
