@@ -114,7 +114,8 @@ export function useAppointmentActions(appointment: Appointment, { onRegister, on
   });
 
   const active = ACTIVE.includes(appointment.status);
-  const upcoming = active && new Date(appointment.startsAt) > new Date();
+  // Lembrete fica disponível até o fim da sessão (não só até o início).
+  const upcoming = active && new Date(appointment.endsAt) > new Date();
   const payment = paymentState(appointment);
   const closed = appointment.status === 'CANCELED' || appointment.status === 'NO_SHOW';
   const noRoom = 'Crie a sala do Meet primeiro';

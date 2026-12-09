@@ -344,6 +344,15 @@ describe('WhatsApp embutido (e2e)', () => {
     expect((await admin.post(`/api/appointments/${id}/whatsapp/reminder`).set(H).expect(200)).body).toEqual({ sent: true });
     await admin.patch('/api/clinic').set(H).send({ remindersEnabled: true }).expect(200);
 
+    // Sessão já começou (paciente atrasado): link e lembrete ainda saem; depois do término, não.
+    const minute = 60_000;
+    await prisma.appointment.update({ where: { id }, data: { startsAt: new Date(Date.now() - 10 * minute), endsAt: new Date(Date.now() + 40 * minute) } });
+    expect((await admin.post(`/api/appointments/${id}/whatsapp/meeting-link`).set(H).expect(200)).body).toEqual({ sent: true });
+    expect((await admin.post(`/api/appointments/${id}/whatsapp/reminder`).set(H).expect(200)).body).toEqual({ sent: true });
+    await prisma.appointment.update({ where: { id }, data: { startsAt: new Date(Date.now() - 60 * minute), endsAt: new Date(Date.now() - 10 * minute) } });
+    const ended = await admin.post(`/api/appointments/${id}/whatsapp/meeting-link`).set(H).expect(200);
+    expect(ended.body).toMatchObject({ sent: false, reason: expect.stringContaining('já terminou') });
+
     // Sessão cancelada: não manda.
     await admin.patch(`/api/appointments/${id}`).set(H).send({ status: 'CANCELED' }).expect(200);
     await outbox.drain();

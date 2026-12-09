@@ -53,6 +53,8 @@ const ON_DEMAND: WaKind[] = [
   WaKind.BOOKING_DECLINED,
   WaKind.PORTAL_LINK,
 ];
+/** Pedidas por botão e que ainda fazem sentido com a sessão em andamento (até o horário de término). */
+const DURING_SESSION: WaKind[] = [WaKind.MEETING_LINK, WaKind.REMINDER_MANUAL];
 /**
  * Mensagens que respondem a algo que o paciente ou a equipe fez (pedido de horário, lista de espera, botões):
  * não dependem das mensagens automáticas ligadas na clínica, só do plano e da autorização do paciente.
@@ -148,6 +150,7 @@ const messageInclude = {
   appointment: {
     select: {
       startsAt: true,
+      endsAt: true,
       status: true,
       videoCall: true,
       meetingUrl: true,
@@ -436,6 +439,7 @@ export class WaOutboxService implements OnModuleInit {
           patientId: true,
           status: true,
           startsAt: true,
+          endsAt: true,
           videoCall: true,
           meetingUrl: true,
           clinic: { select: { plan: true, planExpiresAt: true } },
@@ -450,7 +454,9 @@ export class WaOutboxService implements OnModuleInit {
         if (appointment.startsAt <= now) return { sent: false, reason: 'O horário do atendimento já passou' };
       } else if (kind !== WaKind.PAYMENT) {
         if (!OPEN.includes(appointment.status)) return { sent: false, reason: 'O atendimento não está marcado' };
-        if (appointment.startsAt <= now) return { sent: false, reason: 'O horário do atendimento já passou' };
+        // Lembrete e link do Meet pelo botão valem até o fim da sessão (ex.: paciente atrasado pedindo o link).
+        const limit = DURING_SESSION.includes(kind) ? appointment.endsAt : appointment.startsAt;
+        if (limit <= now) return { sent: false, reason: DURING_SESSION.includes(kind) ? 'O atendimento já terminou' : 'O horário do atendimento já passou' };
       }
       if (kind === WaKind.MEETING_LINK && (!appointment.videoCall || !appointment.meetingUrl)) {
         return { sent: false, reason: 'Crie a sala do Meet antes de enviar o link' };
@@ -769,7 +775,7 @@ export class WaOutboxService implements OnModuleInit {
         return appointment.startsAt <= now ? 'Horário já passou' : null;
       }
       if (!OPEN.includes(appointment.status)) return 'Atendimento não está mais marcado';
-      if (appointment.startsAt <= now) return 'Horário já passou';
+      if (DURING_SESSION.includes(m.kind) ? appointment.endsAt <= now : appointment.startsAt <= now) return 'Horário já passou';
       if (m.kind === 'MEETING_LINK' && (!appointment.videoCall || !appointment.meetingUrl)) return 'Sessão sem sala do Meet';
       return null;
     }
