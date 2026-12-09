@@ -87,14 +87,7 @@ export function AgendaPage() {
   const openCreateAt = (day: Date, event: MouseEvent<HTMLDivElement>) => {
     const offsetY = event.clientY - event.currentTarget.getBoundingClientRect().top;
     const minutes = Math.floor((offsetY / HOUR_PX) * 60 / SLOT_MINUTES) * SLOT_MINUTES;
-    const minuteOfDay = DAY_START_HOUR * 60 + minutes;
-    const blocked = unavailableRanges(availability, day.getDay(), DAY_START_HOUR * 60, DAY_END_HOUR * 60).some(([start, end]) => minuteOfDay >= start && minuteOfDay < end);
-    if (blocked) {
-      toast.info(shownName ? `Fora do horário de atendimento de ${shownName}` : 'Nenhum profissional atende neste horário', {
-        description: 'Para um encaixe, use o botão Agendar.',
-      });
-      return;
-    }
+    // Fora do horário de atendimento também abre (encaixe em horário atípico); a janela avisa antes de salvar.
     setModal({ mode: 'create', start: addMinutes(day, DAY_START_HOUR * 60 + minutes) });
   };
 
@@ -171,7 +164,7 @@ export function AgendaPage() {
       {availability && (
         <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
           <span className="inline-block size-3.5 rounded border border-slate-200" style={OFF_HOURS_STYLE} />
-          {shownName ? `Fora do horário de atendimento de ${shownName}` : 'Nenhum profissional atende'}
+          {shownName ? `Fora do horário de atendimento de ${shownName}` : 'Nenhum profissional atende'} · clique para um encaixe
         </p>
       )}
       <Card className="overflow-hidden">
