@@ -49,3 +49,18 @@ export function layoutDay(appointments: Appointment[]): PositionedAppointment[] 
   flush();
   return result;
 }
+
+/** Canceladas e faltas não ocupam o horário: a sessão nova pode ser marcada por cima. */
+export const isFreedSlot = (appointment: Appointment) => appointment.status === 'CANCELED' || appointment.status === 'NO_SHOW';
+
+/**
+ * Separa as sessões que ocupam o horário das canceladas/faltas. As canceladas viram uma faixa estreita
+ * e somem da agenda quando outra sessão é marcada no mesmo horário (continuam na ficha do paciente).
+ */
+export function splitFreedSlots(appointments: Appointment[]): { active: Appointment[]; freed: Appointment[] } {
+  const active = appointments.filter((a) => !isFreedSlot(a));
+  const freed = appointments.filter(
+    (a) => isFreedSlot(a) && !active.some((b) => b.startsAt < a.endsAt && b.endsAt > a.startsAt),
+  );
+  return { active, freed };
+}

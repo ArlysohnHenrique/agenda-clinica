@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/misc';
 import { AppointmentFormModal, type AppointmentModalState } from '@/features/agenda/AppointmentFormModal';
 import { combineAvailability, unavailableRanges, type MinuteRange } from '@/features/agenda/availability';
-import { layoutDay } from '@/features/agenda/layout';
+import { layoutDay, splitFreedSlots } from '@/features/agenda/layout';
 import { api } from '@/lib/api';
 import { PATIENT_REPLY_LABEL, STATUS_LABEL } from '@/lib/format';
 import { queryKeys, useAppointments, useScheduleBlocks, useTeam } from '@/lib/queries';
@@ -248,7 +248,10 @@ interface DayColumnProps {
 }
 
 function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmptyClick, onAppointmentClick, onRegister }: DayColumnProps) {
-  const positioned = useMemo(() => layoutDay(appointments), [appointments]);
+  const { positioned, freed } = useMemo(() => {
+    const { active, freed } = splitFreedSlots(appointments);
+    return { positioned: layoutDay(active), freed };
+  }, [appointments]);
   const dayStart = addMinutes(day, DAY_START_HOUR * 60).getTime();
   const toPx = (date: Date) => ((date.getTime() - dayStart) / 3_600_000) * HOUR_PX;
 
@@ -299,6 +302,27 @@ function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmpty
       })}
 
       {isToday(day) && <NowLine toPx={toPx} />}
+
+      {/* Canceladas e faltas: faixa estreita no canto, o resto do horário fica livre para marcar outra sessão. */}
+      {freed.map((appointment) => {
+        const top = Math.max(0, toPx(new Date(appointment.startsAt)));
+        const height = Math.max(24, toPx(new Date(appointment.endsAt)) - top - 2);
+        return (
+          <button
+            key={appointment.id}
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onAppointmentClick(appointment);
+            }}
+            className="absolute right-0.5 w-[28%] min-w-6 max-w-28 overflow-hidden rounded-md border-l-2 bg-slate-50 px-1 py-0.5 text-left text-[10px] text-slate-400 line-through opacity-80 ring-1 ring-slate-200 transition hover:opacity-100"
+            style={{ top, height, borderLeftColor: appointment.professional.color }}
+            title={`${appointment.patient.name} · ${STATUS_LABEL[appointment.status]} — horário livre, clique ao lado para marcar outra sessão`}
+          >
+            <span className="block truncate">{appointment.patient.name.split(' ')[0]}</span>
+          </button>
+        );
+      })}
 
       {positioned.map(({ appointment, lane, lanes }) => {
         const start = new Date(appointment.startsAt);
