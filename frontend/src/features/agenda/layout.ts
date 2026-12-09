@@ -54,13 +54,14 @@ export function layoutDay(appointments: Appointment[]): PositionedAppointment[] 
 export const isFreedSlot = (appointment: Appointment) => appointment.status === 'CANCELED' || appointment.status === 'NO_SHOW';
 
 /**
- * Separa as sessões que ocupam o horário das canceladas/faltas. As canceladas viram uma faixa estreita
- * e somem da agenda quando outra sessão é marcada no mesmo horário (continuam na ficha do paciente).
+ * Separa as sessões que ocupam o horário das canceladas/faltas. Canceladas não aparecem na agenda
+ * (continuam na ficha do paciente); faltas viram uma faixa estreita e somem quando outra sessão é
+ * marcada no mesmo horário.
  */
 export function splitFreedSlots(appointments: Appointment[]): { active: Appointment[]; freed: Appointment[] } {
   const active = appointments.filter((a) => !isFreedSlot(a));
   const freed = appointments.filter(
-    (a) => isFreedSlot(a) && !active.some((b) => b.startsAt < a.endsAt && b.endsAt > a.startsAt),
+    (a) => a.status === 'NO_SHOW' && !active.some((b) => b.startsAt < a.endsAt && b.endsAt > a.startsAt),
   );
   return { active, freed };
 }

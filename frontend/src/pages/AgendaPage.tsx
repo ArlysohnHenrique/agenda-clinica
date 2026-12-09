@@ -296,7 +296,7 @@ function DayColumn({ day, appointments, offHours, blocks, partialBlocks, onEmpty
 
       {isToday(day) && <NowLine toPx={toPx} />}
 
-      {/* Canceladas e faltas: faixa estreita no canto, o resto do horário fica livre para marcar outra sessão. */}
+      {/* Faltas: faixa estreita no canto, o resto do horário fica livre para marcar outra sessão. Canceladas não aparecem. */}
       {freed.map((appointment) => {
         const top = Math.max(0, toPx(new Date(appointment.startsAt)));
         const height = Math.max(24, toPx(new Date(appointment.endsAt)) - top - 2);

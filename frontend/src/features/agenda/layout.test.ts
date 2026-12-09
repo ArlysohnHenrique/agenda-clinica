@@ -11,11 +11,11 @@ describe('posicionamento na agenda', () => {
     expect(result.map((r) => `${r.appointment.id}:${r.lane}/${r.lanes}`)).toEqual(['a:0/2', 'b:1/2', 'c:0/2', 'd:0/1']);
   });
 
-  it('canceladas e faltas liberam o horário e somem quando outra sessão é marcada por cima', () => {
+  it('canceladas saem da agenda; faltas liberam o horário e somem quando outra sessão é marcada por cima', () => {
     const canceled = { ...appt('x', '09:00', '10:00'), status: 'CANCELED' } as Appointment;
     const noShow = { ...appt('y', '14:00', '15:00'), status: 'NO_SHOW' } as Appointment;
     const booked = { ...appt('z', '09:00', '10:00'), status: 'SCHEDULED' } as Appointment;
-    expect(splitFreedSlots([canceled, noShow])).toEqual({ active: [], freed: [canceled, noShow] });
+    expect(splitFreedSlots([canceled, noShow])).toEqual({ active: [], freed: [noShow] });
     expect(splitFreedSlots([canceled, noShow, booked])).toEqual({ active: [booked], freed: [noShow] });
   });
 });
